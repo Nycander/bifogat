@@ -33,7 +33,7 @@ export const SyncStatusBar: React.FC<SyncStatusBarProps> = ({
           cursor: "pointer",
           fontWeight: 700,
         }}
-        title="Google OAuth-token har gått ut (gäller 1 timme per session). Klicka för att förnya med 1 klick utan att förlora någon data."
+        title="Google OAuth-token har gått ut (gäller 1 timme per session). Klicka för att förnya behörigheten utan att förlora någon data."
       >
         <Key size={13} />
         <span>Förnya behörighet</span>

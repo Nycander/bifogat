@@ -8,6 +8,8 @@ import { BottomSheetDragHandle } from "../../components/ui/BottomSheetDragHandle
 interface JarFillingModalProps {
   harvests: Harvest[];
   initialHarvestId?: string;
+  defaultJarSizeGrams?: number;
+  defaultJarCount?: number;
   onClose: () => void;
   onSaveFilling: (
     harvestId: string,
@@ -24,6 +26,8 @@ interface JarFillingModalProps {
 export const JarFillingModal: React.FC<JarFillingModalProps> = ({
   harvests,
   initialHarvestId,
+  defaultJarSizeGrams = 500,
+  defaultJarCount = 24,
   onClose,
   onSaveFilling,
 }) => {
@@ -31,8 +35,8 @@ export const JarFillingModal: React.FC<JarFillingModalProps> = ({
     initialHarvestId || (harvests[0]?.id ?? ""),
   );
   const [date, setDate] = useState(formatDate(new Date()));
-  const [jarCount, setJarCount] = useState("24");
-  const [jarSizeGrams, setJarSizeGrams] = useState(500);
+  const [jarCount, setJarCount] = useState(String(defaultJarCount));
+  const [jarSizeGrams, setJarSizeGrams] = useState(defaultJarSizeGrams);
   const [customJarSize, setCustomJarSize] = useState("");
   const [honeyType, setHoneyType] = useState<HoneyPreparationType>("rörd");
   const [notes, setNotes] = useState("");

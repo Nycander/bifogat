@@ -15,6 +15,8 @@ import {
   ShieldCheck,
   Key,
   Share2,
+  Sliders,
+  Check,
 } from "lucide-react";
 
 interface SettingsViewProps {
@@ -31,6 +33,7 @@ interface SettingsViewProps {
   onOpenConflicts: () => void;
   onOpenOutboxPreview: () => void;
   onToggleManualConfirmation: (enabled: boolean) => Promise<void>;
+  onSaveMetaSettings?: (updates: Partial<AppMeta>) => Promise<void>;
   onOpenCsvImport: () => void;
   onOpenNotesImport: () => void;
   onOpenScenarioManager?: () => void;
@@ -53,6 +56,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenConflicts,
   onOpenOutboxPreview,
   onToggleManualConfirmation,
+  onSaveMetaSettings,
   onOpenCsvImport,
   onOpenNotesImport,
   onOpenScenarioManager,
@@ -63,6 +67,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [spreadsheetInput, setSpreadsheetInput] = useState(meta.spreadsheetId || "");
   const [isCreatingSheet, setIsCreatingSheet] = useState(false);
   const [sheetMessage, setSheetMessage] = useState<string | null>(null);
+
+  // Beekeeping Defaults State
+  const [jarSizeInput, setJarSizeInput] = useState<number>(meta.defaultJarSizeGrams ?? 500);
+  const [jarCountInput, setJarCountInput] = useState<string>(
+    (meta.defaultJarCount ?? 24).toString(),
+  );
+  const [priceInput, setPriceInput] = useState<string>(
+    ((meta.defaultHoneyPriceOre ?? 7500) / 100).toString(),
+  );
+  const [pricePerKgInput, setPricePerKgInput] = useState<string>(
+    ((meta.defaultHoneyPricePerKgOre ?? 15000) / 100).toString(),
+  );
+  const [waterInput, setWaterInput] = useState<string>(
+    (meta.defaultWaterThresholdPercent ?? 18.0).toString(),
+  );
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   const handleSaveSheetId = async () => {
     if (!spreadsheetInput.trim()) return;
@@ -89,8 +109,139 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div style={{ marginBottom: "1.25rem" }}>
         <h1>Inställningar</h1>
         <p style={{ fontSize: "0.875rem", color: "var(--color-text-muted)" }}>
-          Google-konto, synkronisering och säkerhetskopior
+          Standardvärden, Google-konto, synkronisering och säkerhetskopior
         </p>
+      </div>
+
+      {/* 0. Beekeeping Defaults */}
+      <div className="card">
+        <div className="card-header">
+          <h3 className="card-title">
+            <Sliders size={18} color="var(--color-primary)" />
+            <span>Biodlingsinställningar & standardvärden</span>
+          </h3>
+        </div>
+        <p style={{ fontSize: "0.875rem", color: "var(--color-text-muted)", marginBottom: "1rem" }}>
+          Anpassa dina förvalda värden för burktappning, priser och varningar.
+        </p>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.85rem" }}>
+          {/* Standard Jar Size */}
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label" style={{ fontWeight: 600, fontSize: "0.825rem" }}>
+              Standardburk vid tappning:
+            </label>
+            <select
+              className="form-input"
+              value={jarSizeInput}
+              onChange={async (e) => {
+                const val = parseInt(e.target.value, 10);
+                setJarSizeInput(val);
+                await onSaveMetaSettings?.({ defaultJarSizeGrams: val });
+                setSavedMsg("Standardburkstorlek sparades");
+                setTimeout(() => setSavedMsg(null), 2500);
+              }}
+            >
+              <option value={500}>500 g (Standard)</option>
+              <option value={700}>700 g</option>
+              <option value={350}>350 g</option>
+              <option value={250}>250 g</option>
+              <option value={1000}>1000 g (1 kg)</option>
+            </select>
+          </div>
+
+          {/* Standard Jar Count */}
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label" style={{ fontWeight: 600, fontSize: "0.825rem" }}>
+              Standardantal burkar:
+            </label>
+            <input
+              type="number"
+              className="form-input"
+              placeholder="24"
+              value={jarCountInput}
+              onChange={(e) => setJarCountInput(e.target.value)}
+              onBlur={async () => {
+                const val = parseInt(jarCountInput, 10) || 24;
+                await onSaveMetaSettings?.({ defaultJarCount: val });
+                setSavedMsg("Standardantal burkar sparades");
+                setTimeout(() => setSavedMsg(null), 2500);
+              }}
+              autoComplete="off"
+            />
+          </div>
+
+          {/* Standard Price per Jar */}
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label" style={{ fontWeight: 600, fontSize: "0.825rem" }}>
+              Standardpris per burk (kr):
+            </label>
+            <input
+              type="number"
+              className="form-input"
+              placeholder="75"
+              value={priceInput}
+              onChange={(e) => setPriceInput(e.target.value)}
+              onBlur={async () => {
+                const val = Math.round((parseFloat(priceInput) || 75) * 100);
+                await onSaveMetaSettings?.({ defaultHoneyPriceOre: val });
+                setSavedMsg("Standardpris sparades");
+                setTimeout(() => setSavedMsg(null), 2500);
+              }}
+              autoComplete="off"
+            />
+          </div>
+
+          {/* Standard Price per Kg */}
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label" style={{ fontWeight: 600, fontSize: "0.825rem" }}>
+              Standardpris per kg (kr):
+            </label>
+            <input
+              type="number"
+              className="form-input"
+              placeholder="150"
+              value={pricePerKgInput}
+              onChange={(e) => setPricePerKgInput(e.target.value)}
+              onBlur={async () => {
+                const val = Math.round((parseFloat(pricePerKgInput) || 150) * 100);
+                await onSaveMetaSettings?.({ defaultHoneyPricePerKgOre: val });
+                setSavedMsg("Kilopris sparades");
+                setTimeout(() => setSavedMsg(null), 2500);
+              }}
+              autoComplete="off"
+            />
+          </div>
+
+          {/* Water Content Warning Threshold */}
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label" style={{ fontWeight: 600, fontSize: "0.825rem" }}>
+              Vattenhaltströskel (%):
+            </label>
+            <input
+              type="number"
+              step="0.5"
+              className="form-input"
+              placeholder="18.0"
+              value={waterInput}
+              onChange={(e) => setWaterInput(e.target.value)}
+              onBlur={async () => {
+                const val = parseFloat(waterInput) || 18.0;
+                await onSaveMetaSettings?.({ defaultWaterThresholdPercent: val });
+                setSavedMsg("Vattenhaltströskel sparades");
+                setTimeout(() => setSavedMsg(null), 2500);
+              }}
+              autoComplete="off"
+            />
+          </div>
+        </div>
+
+        {savedMsg && (
+          <div style={{ fontSize: "0.8rem", color: "var(--color-success-text)", marginTop: "0.6rem", fontWeight: 600, display: "flex", alignItems: "center", gap: "4px" }}>
+            <Check size={14} />
+            <span>{savedMsg}</span>
+          </div>
+        )}
       </div>
 
       {/* 1. Google Account & Authorization */}
@@ -195,7 +346,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onClick={onSignIn}
                       style={{ whiteSpace: "nowrap", marginLeft: "auto" }}
                     >
-                      Förnya behörighet (1 klick)
+                      Förnya behörighet
                     </button>
                   </div>
                 </div>

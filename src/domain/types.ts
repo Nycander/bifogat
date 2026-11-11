@@ -120,4 +120,11 @@ export interface AppMeta {
   lastSyncTime?: string;
   importedHistoricalBalanceOre?: number;
   requireManualWriteConfirmation?: boolean; // defaults to true for write safety
+  defaultJarSizeGrams?: number; // e.g. 500
+  defaultJarCount?: number; // e.g. 24
+  defaultHoneyPriceOre?: number; // e.g. 7500 (75,00 kr)
+  defaultHoneyPricePerKgOre?: number; // e.g. 15000 (150,00 kr)
+  defaultWaterThresholdPercent?: number; // e.g. 18.0 (%)
+  defaultPaymentMethod?: string; // e.g. "Swish"
+  apiaryName?: string; // e.g. "Huvudbigården"
 }

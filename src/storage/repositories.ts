@@ -555,12 +555,24 @@ export const metaRepository = {
       if (meta.requireManualWriteConfirmation === undefined) {
         meta.requireManualWriteConfirmation = true;
       }
+      if (meta.defaultJarSizeGrams === undefined) meta.defaultJarSizeGrams = 500;
+      if (meta.defaultJarCount === undefined) meta.defaultJarCount = 24;
+      if (meta.defaultHoneyPriceOre === undefined) meta.defaultHoneyPriceOre = 7500;
+      if (meta.defaultHoneyPricePerKgOre === undefined) meta.defaultHoneyPricePerKgOre = 15000;
+      if (meta.defaultWaterThresholdPercent === undefined) meta.defaultWaterThresholdPercent = 18.0;
+      if (meta.defaultPaymentMethod === undefined) meta.defaultPaymentMethod = "Swish";
       return meta;
     }
     const defaultMeta: AppMeta = {
       key: "config",
       schemaVersion: 1,
       requireManualWriteConfirmation: true,
+      defaultJarSizeGrams: 500,
+      defaultJarCount: 24,
+      defaultHoneyPriceOre: 7500,
+      defaultHoneyPricePerKgOre: 15000,
+      defaultWaterThresholdPercent: 18.0,
+      defaultPaymentMethod: "Swish",
     };
     await putInStore("meta", defaultMeta);
     return defaultMeta;

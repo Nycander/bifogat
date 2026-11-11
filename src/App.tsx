@@ -815,6 +815,12 @@ function AppContent() {
     await reloadData();
   };
 
+  // Save Meta Settings (Defaults)
+  const handleSaveMetaSettings = async (updates: Partial<AppMeta>) => {
+    await metaRepository.save(updates);
+    await reloadData();
+  };
+
   // CSV Import
   const handleConfirmCsvImport = async (
     transactionsToImport: Transaction[],
@@ -1049,6 +1055,7 @@ function AppContent() {
             onOpenConflicts={() => setShowConflictModal(true)}
             onOpenOutboxPreview={() => setShowOutboxPreviewModal(true)}
             onToggleManualConfirmation={handleToggleManualConfirmation}
+            onSaveMetaSettings={handleSaveMetaSettings}
             onOpenCsvImport={() => setShowCsvImportModal(true)}
             onOpenNotesImport={() => setShowNotesImportModal(true)}
             onOpenScenarioManager={() => setShowScenarioModal(true)}
@@ -1261,6 +1268,8 @@ function AppContent() {
         <JarFillingModal
           harvests={harvests}
           initialHarvestId={fillingBatchId}
+          defaultJarSizeGrams={meta.defaultJarSizeGrams}
+          defaultJarCount={meta.defaultJarCount}
           onClose={() => {
             setShowJarFillingModal(false);
             setFillingBatchId(undefined);
@@ -1273,6 +1282,9 @@ function AppContent() {
         <HoneySaleModal
           harvests={harvests}
           transactions={transactions}
+          defaultJarSizeGrams={meta.defaultJarSizeGrams}
+          defaultHoneyPriceOre={meta.defaultHoneyPriceOre}
+          defaultPaymentMethod={meta.defaultPaymentMethod}
           onClose={() => setShowHoneySaleModal(false)}
           onSaveSale={handleSaveHoneySale}
         />

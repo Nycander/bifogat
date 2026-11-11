@@ -23,6 +23,9 @@ import {
 interface HoneySaleModalProps {
   harvests: Harvest[];
   transactions?: Transaction[];
+  defaultJarSizeGrams?: number;
+  defaultHoneyPriceOre?: number;
+  defaultPaymentMethod?: string;
   onClose: () => void;
   onSaveSale: (data: {
     date: string;
@@ -39,19 +42,23 @@ interface HoneySaleModalProps {
 export const HoneySaleModal: React.FC<HoneySaleModalProps> = ({
   harvests,
   transactions = [],
+  defaultJarSizeGrams = 500,
+  defaultHoneyPriceOre = 7500,
+  defaultPaymentMethod = "Swish",
   onClose,
   onSaveSale,
 }) => {
   const [step, setStep] = useState<1 | 2>(1);
 
-  // Load remembered standard price per jar from localStorage (default 95 kr)
-  const savedPrice = typeof window !== "undefined" ? localStorage.getItem("bifogat_honey_price_per_jar") : null;
-  const initialPrice = savedPrice ? parseInt(savedPrice, 10) || 95 : 95;
+  // Default price in SEK from meta or fallback
+  const initialPrice = Math.round(defaultHoneyPriceOre / 100);
 
   const [jarCount, setJarCount] = useState<number>(1);
-  const [jarSizeGrams, setJarSizeGrams] = useState<number>(500);
+  const [jarSizeGrams, setJarSizeGrams] = useState<number>(defaultJarSizeGrams);
   const [pricePerJar, setPricePerJar] = useState<number>(initialPrice);
-  const [paymentMethod, setPaymentMethod] = useState<"Swish" | "Kontant" | "Faktura" | "Övrigt">("Swish");
+  const [paymentMethod, setPaymentMethod] = useState<"Swish" | "Kontant" | "Faktura" | "Övrigt">(
+    (defaultPaymentMethod as any) || "Swish",
+  );
   const [counterparty, setCounterparty] = useState<string>("");
   const [date, setDate] = useState(formatDate(new Date()));
 
