@@ -46,31 +46,51 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
   };
 
   const getHivesCountForYear = (year: string) => {
-    // 1. Hives created on or before December 31 of that year
-    const existed = hives.filter((h) => {
+    // A production colony in beekeeping excludes merged colonies (avläggare som slagits ihop),
+    // inactive/archived hives, and colonies designated as nucs/splits.
+    const isNucOrMerged = (h: { name?: string; status?: string; notes?: string }) => {
+      if (h.status === "merged" || h.status === "inactive" || h.status === "archived") return true;
+      const lowerName = (h.name || "").toLowerCase();
+      if (lowerName.includes("avläggare") || lowerName.includes("nuc") || lowerName.includes("parningskupa")) {
+        return true;
+      }
+      return false;
+    };
+
+    // 1. Production hives created on or before December 31 of that year
+    const existedProductionHives = hives.filter((h) => {
+      if (isNucOrMerged(h)) return false;
       const createdYear = h.createdAt ? h.createdAt.substring(0, 4) : "9999";
       return createdYear <= year;
     });
 
-    // 2. Unique hive IDs with events or harvests in that year
-    const activeHiveIdsInYear = new Set<string>();
+    // 2. Unique hive IDs with events or harvests in that year (filtering out merged/nucs)
+    const hiveMap = new Map(hives.map((h) => [h.id, h]));
+    const activeProductionHiveIdsInYear = new Set<string>();
     if (events) {
       for (const e of events) {
         if (e.date && e.date.startsWith(year) && e.hiveId) {
-          activeHiveIdsInYear.add(e.hiveId);
+          const h = hiveMap.get(e.hiveId);
+          if (h && !isNucOrMerged(h)) {
+            activeProductionHiveIdsInYear.add(e.hiveId);
+          }
         }
       }
     }
     for (const h of harvests) {
       if (h.date && h.date.startsWith(year) && h.hiveId) {
-        activeHiveIdsInYear.add(h.hiveId);
+        const hive = hiveMap.get(h.hiveId);
+        if (hive && !isNucOrMerged(hive)) {
+          activeProductionHiveIdsInYear.add(h.hiveId);
+        }
       }
     }
 
-    const countFromCreated = existed.length;
-    const countFromActivity = activeHiveIdsInYear.size;
+    const countFromCreated = existedProductionHives.length;
+    const countFromActivity = activeProductionHiveIdsInYear.size;
 
-    const count = Math.max(countFromCreated, countFromActivity);
+    // Use activity count if available for that season, else valid existing production hives
+    const count = countFromActivity > 0 ? countFromActivity : countFromCreated;
     return count > 0 ? count : 1;
   };
 
