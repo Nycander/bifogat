@@ -943,6 +943,7 @@ function AppContent() {
     await clearStore("transactions");
     await clearStore("outbox");
     await clearStore("conflicts");
+    await metaRepository.resetSyncedState();
     await reloadData();
   };
 
@@ -1001,6 +1002,16 @@ function AppContent() {
             harvests={harvests}
             hives={hives}
             events={events}
+            productionHivesByYear={meta.productionHivesByYear}
+            onUpdateProductionHivesForYear={async (year, count) => {
+              const next = { ...meta.productionHivesByYear };
+              if (count === undefined || count < 1) {
+                delete next[year];
+              } else {
+                next[year] = Math.round(count);
+              }
+              await handleSaveMetaSettings({ productionHivesByYear: next });
+            }}
             onOpenCreateHarvest={() => {
               setEditingHarvest(undefined);
               setShowHarvestModal(true);
@@ -1301,6 +1312,10 @@ function AppContent() {
       {showCustomerDemandModal && (
         <CustomerDemandModal
           transactions={transactions}
+          channelOverrides={meta.customerChannelOverrides}
+          onUpdateChannelOverrides={(next) =>
+            handleSaveMetaSettings({ customerChannelOverrides: next })
+          }
           onClose={() => setShowCustomerDemandModal(false)}
         />
       )}
@@ -1308,6 +1323,8 @@ function AppContent() {
       {showSwishInboxModal && (
         <SwishInboxModal
           transactions={transactions}
+          defaultJarSizeGrams={meta.defaultJarSizeGrams}
+          defaultHoneyPriceOre={meta.defaultHoneyPriceOre}
           onClose={handleCloseSwishInbox}
           onSaveSwishSale={handleSaveSwishSale}
           onDeleteSwishSale={handleDeleteSwishSale}

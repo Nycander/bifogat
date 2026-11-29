@@ -3,6 +3,14 @@ import assert from "node:assert/strict";
 import type { Harvest, OutboxOp } from "../domain/types.ts";
 import { SCHEMAS, SHEET_TABS, headersNeedWrite } from "./sheetsClient.ts";
 import { buildRow, decideMerge, ENTITY_TABS, parseRemoteRow, planFlush } from "./syncLogic.ts";
+import {
+  buildMetaRow,
+  hasCustomLocalMetaValue,
+  isSyncedMetaKey,
+  META_DEFAULTS,
+  parseMetaValue,
+  serializeMetaValue,
+} from "./metaSync.ts";
 
 const rowToRecord = (tab: keyof typeof SCHEMAS, row: any[]): Record<string, string> =>
   Object.fromEntries(SCHEMAS[tab].map((h, i) => [h, String(row[i] ?? "")]));
@@ -178,3 +186,115 @@ test("headersNeedWrite upgrades old headers but leaves custom ones alone", () =>
   assert.equal(headersNeedWrite([...schema], schema), false);
   assert.equal(headersNeedWrite(["id", "custom"], schema), false);
 });
+
+test("AppMeta synced keys exclude device-local connection and safety fields", () => {
+  assert.equal(isSyncedMetaKey("productionHivesByYear"), true);
+  assert.equal(isSyncedMetaKey("importedHistoricalBalanceOre"), true);
+  assert.equal(isSyncedMetaKey("defaultJarCount"), true);
+  assert.equal(isSyncedMetaKey("customerChannelOverrides"), true);
+
+  assert.equal(isSyncedMetaKey("spreadsheetId"), false);
+  assert.equal(isSyncedMetaKey("spreadsheetTitle"), false);
+  assert.equal(isSyncedMetaKey("lastSyncTime"), false);
+  assert.equal(isSyncedMetaKey("requireManualWriteConfirmation"), false);
+  assert.equal(isSyncedMetaKey("schemaVersion"), false);
+});
+
+test("AppMeta round-trips portable settings and sanitizes malformed remote values", () => {
+  const ts = "2026-11-29T10:00:00.000Z";
+  const row = buildMetaRow({
+    key: "productionHivesByYear",
+    value: serializeMetaValue("productionHivesByYear", { "2024": 1, "2025": 3 }),
+    updatedAt: ts,
+  });
+  assert.equal(row.length, SCHEMAS[SHEET_TABS.APP_META].length);
+  assert.equal(row[0], "productionHivesByYear");
+  assert.deepEqual(parseMetaValue("productionHivesByYear", row[1]), { "2024": 1, "2025": 3 });
+  assert.equal(row[2], ts);
+
+  assert.deepEqual(parseMetaValue("productionHivesByYear", '{"2024": 1, "bad": 2, "2025": -3}'), {
+    "2024": 1,
+  });
+  assert.equal(parseMetaValue("productionHivesByYear", "not-json"), undefined);
+  assert.equal(parseMetaValue("defaultJarCount", "12"), 12);
+  assert.equal(parseMetaValue("defaultJarCount", "abc"), undefined);
+  assert.deepEqual(
+    parseMetaValue("customerChannelOverrides", '{"ica":"channel","kalle":"consumer","evil":"admin"}'),
+    { ica: "channel", kalle: "consumer" },
+  );
+});
+
+test("planFlush routes meta ops to AppMeta tab and collapses updates by setting key", () => {
+  const metaOps: OutboxOp[] = [
+    {
+      id: "m1",
+      entity: "meta",
+      operation: "update",
+      recordId: "productionHivesByYear",
+      payload: { key: "productionHivesByYear", value: '{"2024":2}', updatedAt: "2026-11-29T01:00:00Z" },
+      timestamp: "2026-11-29T01:00:00Z",
+      retryCount: 0,
+    },
+    {
+      id: "m2",
+      entity: "meta",
+      operation: "update",
+      recordId: "productionHivesByYear",
+      payload: { key: "productionHivesByYear", value: '{"2024":1}', updatedAt: "2026-11-29T01:05:00Z" },
+      timestamp: "2026-11-29T01:05:00Z",
+      retryCount: 0,
+    },
+    {
+      id: "m3",
+      entity: "meta",
+      operation: "update",
+      recordId: "defaultJarCount",
+      payload: { key: "defaultJarCount", value: "30", updatedAt: "2026-11-29T01:06:00Z" },
+      timestamp: "2026-11-29T01:06:00Z",
+      retryCount: 0,
+    },
+  ];
+
+  const plan = planFlush(metaOps, { AppMeta: ["key", "defaultJarCount"] });
+  assert.equal(plan.updates.length, 1);
+  assert.equal(plan.updates[0].range, "AppMeta!A2:Z2");
+  assert.equal(plan.updates[0].values[0][1], "30");
+  assert.equal(plan.appends.AppMeta.rows.length, 1);
+  assert.equal(plan.appends.AppMeta.rows[0][0], "productionHivesByYear");
+  assert.equal(plan.appends.AppMeta.rows[0][1], '{"2024":1}');
+  assert.deepEqual(plan.appends.AppMeta.opIds.sort(), ["m1", "m2"]);
+});
+
+test("hasCustomLocalMetaValue distinguishes factory defaults from customized local state", () => {
+  const defaultMeta = {
+    key: "config",
+    schemaVersion: 1,
+    ...META_DEFAULTS,
+  };
+  assert.equal(hasCustomLocalMetaValue("defaultJarSizeGrams", defaultMeta), false);
+  assert.equal(hasCustomLocalMetaValue("productionHivesByYear", defaultMeta), false);
+  assert.equal(hasCustomLocalMetaValue("importedHistoricalBalanceOre", defaultMeta), false);
+
+  assert.equal(
+    hasCustomLocalMetaValue("productionHivesByYear", {
+      ...defaultMeta,
+      productionHivesByYear: { "2024": 1 },
+    }),
+    true,
+  );
+  assert.equal(
+    hasCustomLocalMetaValue("importedHistoricalBalanceOre", {
+      ...defaultMeta,
+      importedHistoricalBalanceOre: 0,
+    }),
+    true,
+  );
+  assert.equal(
+    hasCustomLocalMetaValue("defaultJarCount", {
+      ...defaultMeta,
+      defaultJarCount: 30,
+    }),
+    true,
+  );
+});
+

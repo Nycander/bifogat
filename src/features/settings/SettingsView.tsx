@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { AppMeta, OutboxOp, SyncConflict } from "../../domain/types";
 import { SyncEngineStatus } from "../../sync/syncEngine";
 import { getTokenDetails } from "../../auth/googleAuth";
@@ -83,6 +83,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     (meta.defaultWaterThresholdPercent ?? 18.0).toString(),
   );
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSpreadsheetInput(meta.spreadsheetId || "");
+  }, [meta.spreadsheetId]);
+
+  useEffect(() => {
+    setJarSizeInput(meta.defaultJarSizeGrams ?? 500);
+    setJarCountInput((meta.defaultJarCount ?? 24).toString());
+    setPriceInput(((meta.defaultHoneyPriceOre ?? 7500) / 100).toString());
+    setPricePerKgInput(((meta.defaultHoneyPricePerKgOre ?? 15000) / 100).toString());
+    setWaterInput((meta.defaultWaterThresholdPercent ?? 18.0).toString());
+  }, [
+    meta.defaultJarSizeGrams,
+    meta.defaultJarCount,
+    meta.defaultHoneyPriceOre,
+    meta.defaultHoneyPricePerKgOre,
+    meta.defaultWaterThresholdPercent,
+  ]);
 
   const handleSaveSheetId = async () => {
     if (!spreadsheetInput.trim()) return;

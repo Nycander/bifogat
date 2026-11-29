@@ -32,6 +32,8 @@ import {
 
 export interface SwishInboxModalProps {
   transactions: Transaction[];
+  defaultJarSizeGrams?: number;
+  defaultHoneyPriceOre?: number;
   onClose: () => void;
   onSaveSwishSale: (data: {
     date: string;
@@ -65,16 +67,23 @@ interface DraftRowState {
 
 export const SwishInboxModal: React.FC<SwishInboxModalProps> = ({
   transactions,
+  defaultJarSizeGrams = 500,
+  defaultHoneyPriceOre,
   onClose,
   onSaveSwishSale,
   onDeleteSwishSale,
 }) => {
   const [step, setStep] = useState<"upload" | "inbox">("upload");
 
-  // Global settings
+  // Global settings (prefer synced AppMeta default, fallback to localStorage or 95 kr)
   const savedPrice = typeof window !== "undefined" ? localStorage.getItem("bifogat_honey_price_per_jar") : null;
-  const [pricePerJar, setPricePerJar] = useState<number>(savedPrice ? parseInt(savedPrice, 10) || 95 : 95);
-  const [jarSizeGrams, setJarSizeGrams] = useState<number>(500);
+  const initialPrice = defaultHoneyPriceOre
+    ? Math.round(defaultHoneyPriceOre / 100)
+    : savedPrice
+      ? parseInt(savedPrice, 10) || 95
+      : 95;
+  const [pricePerJar, setPricePerJar] = useState<number>(initialPrice);
+  const [jarSizeGrams, setJarSizeGrams] = useState<number>(defaultJarSizeGrams);
 
   // OCR state
   const [isProcessing, setIsProcessing] = useState(false);

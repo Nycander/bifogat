@@ -1,7 +1,14 @@
 import React, { useState, useMemo } from "react";
 import { Harvest, Hive, HiveEvent } from "../../domain/types";
 import {
+  getProductionHivesCountForYear,
+  getActiveProductionHivesCount,
+} from "../../domain/harvestStats";
+import {
   Plus,
+  Minus,
+  Check,
+  RotateCcw,
   Droplet,
   Calendar,
   Trash2,
@@ -19,6 +26,8 @@ interface HarvestsViewProps {
   harvests: Harvest[];
   hives: Hive[];
   events?: HiveEvent[];
+  productionHivesByYear?: Record<string, number>;
+  onUpdateProductionHivesForYear?: (year: string, count?: number) => Promise<void>;
   onOpenCreateHarvest: () => void;
   onEditHarvest: (harvest: Harvest) => void;
   onDeleteHarvest: (id: string) => Promise<void>;
@@ -31,6 +40,8 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
   harvests,
   hives,
   events = [],
+  productionHivesByYear,
+  onUpdateProductionHivesForYear,
   onOpenCreateHarvest,
   onEditHarvest,
   onDeleteHarvest,
@@ -40,63 +51,14 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
   const [activeTab, setActiveTab] = useState<"batches" | "statistics">("batches");
   const [selectedYearFilter, setSelectedYearFilter] = useState<string>("all");
   const [expandedBatchIds, setExpandedBatchIds] = useState<Record<string, boolean>>({});
+  const [editingYear, setEditingYear] = useState<string | null>(null);
 
   const toggleExpand = (id: string) => {
     setExpandedBatchIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const getHivesCountForYear = (year: string) => {
-    // A production colony in beekeeping excludes merged colonies (avläggare som slagits ihop),
-    // inactive/archived hives, and colonies designated as nucs/splits.
-    const isNucOrMerged = (h: { name?: string; status?: string; notes?: string }) => {
-      if (h.status === "merged" || h.status === "inactive" || h.status === "archived") return true;
-      const lowerName = (h.name || "").toLowerCase();
-      if (lowerName.includes("avläggare") || lowerName.includes("nuc") || lowerName.includes("parningskupa")) {
-        return true;
-      }
-      return false;
-    };
-
-    // 1. Production hives created on or before December 31 of that year
-    const existedProductionHives = hives.filter((h) => {
-      if (isNucOrMerged(h)) return false;
-      const createdYear = h.createdAt ? h.createdAt.substring(0, 4) : "9999";
-      return createdYear <= year;
-    });
-
-    // 2. Unique hive IDs with events or harvests in that year (filtering out merged/nucs)
-    const hiveMap = new Map(hives.map((h) => [h.id, h]));
-    const activeProductionHiveIdsInYear = new Set<string>();
-    if (events) {
-      for (const e of events) {
-        if (e.date && e.date.startsWith(year) && e.hiveId) {
-          const h = hiveMap.get(e.hiveId);
-          if (h && !isNucOrMerged(h)) {
-            activeProductionHiveIdsInYear.add(e.hiveId);
-          }
-        }
-      }
-    }
-    for (const h of harvests) {
-      if (h.date && h.date.startsWith(year) && h.hiveId) {
-        const hive = hiveMap.get(h.hiveId);
-        if (hive && !isNucOrMerged(hive)) {
-          activeProductionHiveIdsInYear.add(h.hiveId);
-        }
-      }
-    }
-
-    const countFromCreated = existedProductionHives.length;
-    const countFromActivity = activeProductionHiveIdsInYear.size;
-
-    // Use activity count if available for that season, else valid existing production hives
-    const count = countFromActivity > 0 ? countFromActivity : countFromCreated;
-    return count > 0 ? count : 1;
-  };
-
   const activeHivesCount = useMemo(() => {
-    const active = hives.filter((h) => h.status === "active").length;
-    return active > 0 ? active : hives.length > 0 ? hives.length : 1;
+    return getActiveProductionHivesCount(hives);
   }, [hives]);
 
   // Bigårdens samlade skördestatistik över tid
@@ -224,7 +186,13 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
     let totalYearlyAvgSum = 0;
     let validYearsCount = 0;
     for (const [yr, yData] of Object.entries(yearStatsMap)) {
-      const hCount = getHivesCountForYear(yr);
+      const hCount = getProductionHivesCountForYear(
+        yr,
+        hives,
+        events,
+        harvests,
+        productionHivesByYear,
+      ).count;
       if (hCount > 0 && yData.totalGrams > 0) {
         totalYearlyAvgSum += (yData.totalGrams / 1000) / hCount;
         validYearsCount += 1;
@@ -248,7 +216,7 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
       bestYearKg: bestYearGrams / 1000,
       avgKgPerHive: historicalAvgPerHive,
     };
-  }, [harvests, hives, events]);
+  }, [harvests, hives, events, productionHivesByYear]);
 
   // Filtered harvest batches
   const filteredHarvests = useMemo(() => {
@@ -380,8 +348,16 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
                   const yKg = y ? y.totalGrams / 1000 : 0;
                   const pct = stats.bestYearKg > 0 ? Math.round((yKg / stats.bestYearKg) * 100) : 0;
                   const isRecord = stats.bestYear === year && yKg > 0;
-                  const hivesInYear = getHivesCountForYear(year);
+                  const hiveCountInfo = getProductionHivesCountForYear(
+                    year,
+                    hives,
+                    events,
+                    harvests,
+                    productionHivesByYear,
+                  );
+                  const hivesInYear = hiveCountInfo.count;
                   const avgPerHiveYear = hivesInYear > 0 ? yKg / hivesInYear : yKg;
+                  const isEditingYear = editingYear === year;
 
                   return (
                     <div
@@ -413,8 +389,58 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
                               </span>
                             )}
                           </div>
-                          <div style={{ fontSize: "0.8rem", color: "var(--color-text-muted)", marginTop: "2px" }}>
-                            {y ? y.jars : 0} burkar · {avgPerHiveYear.toFixed(1).replace(".", ",")} kg/kupa · {hivesInYear} {hivesInYear === 1 ? "kupa" : "kupor"}
+                          <div
+                            style={{
+                              fontSize: "0.8rem",
+                              color: "var(--color-text-muted)",
+                              marginTop: "2px",
+                              display: "flex",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: "0.35rem",
+                            }}
+                          >
+                            <span>
+                              {y ? y.jars : 0} burkar · {avgPerHiveYear.toFixed(1).replace(".", ",")} kg/kupa ·
+                            </span>
+                            {onUpdateProductionHivesForYear ? (
+                              <button
+                                type="button"
+                                onClick={() => setEditingYear(isEditingYear ? null : year)}
+                                title="Ändra antal skördade kupor för säsongen"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  background: hiveCountInfo.isManualOverride
+                                    ? "var(--color-primary-surface)"
+                                    : "var(--color-surface-bg)",
+                                  color: hiveCountInfo.isManualOverride
+                                    ? "var(--color-text-brand)"
+                                    : "var(--color-text-secondary)",
+                                  border: `1px solid ${
+                                    hiveCountInfo.isManualOverride
+                                      ? "var(--color-primary-border)"
+                                      : "var(--color-border-default)"
+                                  }`,
+                                  borderRadius: "6px",
+                                  padding: "1px 7px",
+                                  fontSize: "0.78rem",
+                                  fontWeight: 600,
+                                  cursor: "pointer",
+                                  lineHeight: 1.4,
+                                }}
+                              >
+                                <span>
+                                  {hivesInYear} {hivesInYear === 1 ? "kupa" : "kupor"}
+                                </span>
+                                <Edit2 size={11} />
+                              </button>
+                            ) : (
+                              <span>
+                                {hivesInYear} {hivesInYear === 1 ? "kupa" : "kupor"}
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -424,6 +450,81 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
                           </strong>
                         </div>
                       </div>
+
+                      {isEditingYear && onUpdateProductionHivesForYear && (
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            flexWrap: "wrap",
+                            gap: "0.5rem",
+                            background: "var(--color-surface-bg)",
+                            border: "1px solid var(--color-border-default)",
+                            borderRadius: "8px",
+                            padding: "0.5rem 0.65rem",
+                            marginBottom: "0.55rem",
+                            marginTop: "0.45rem",
+                          }}
+                        >
+                          <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--color-text-secondary)" }}>
+                            Skördade kupor {year}
+                          </span>
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              aria-label={`Minska antal kupor för ${year}`}
+                              disabled={hivesInYear <= 1}
+                              onClick={() => onUpdateProductionHivesForYear(year, Math.max(1, hivesInYear - 1))}
+                              style={{ padding: "0.25rem 0.5rem", minWidth: "30px" }}
+                            >
+                              <Minus size={14} />
+                            </button>
+                            <span
+                              style={{
+                                minWidth: "2rem",
+                                textAlign: "center",
+                                fontWeight: 700,
+                                fontSize: "0.95rem",
+                                color: "var(--color-text-primary)",
+                              }}
+                            >
+                              {hivesInYear}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              aria-label={`Öka antal kupor för ${year}`}
+                              onClick={() => onUpdateProductionHivesForYear(year, hivesInYear + 1)}
+                              style={{ padding: "0.25rem 0.5rem", minWidth: "30px" }}
+                            >
+                              <Plus size={14} />
+                            </button>
+                            {hiveCountInfo.isManualOverride && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                title={`Återställ till automatisk (${hiveCountInfo.autoCount})`}
+                                onClick={() => onUpdateProductionHivesForYear(year, undefined)}
+                                style={{ padding: "0.25rem 0.5rem", fontSize: "0.75rem" }}
+                              >
+                                <RotateCcw size={12} />
+                                <span>Auto ({hiveCountInfo.autoCount})</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => setEditingYear(null)}
+                              style={{ padding: "0.25rem 0.55rem", fontSize: "0.75rem" }}
+                            >
+                              <Check size={13} />
+                              <span>Klar</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Visual Progress Bar */}
                       <div

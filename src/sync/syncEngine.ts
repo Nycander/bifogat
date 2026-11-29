@@ -2,9 +2,11 @@ import {
   outboxRepository,
   conflictRepository,
   metaRepository,
+  createOutboxOp,
 } from "../storage/repositories";
 import { bulkPutInStore, deleteFromStore, getAllFromStore } from "../storage/db";
-import { sheetsClient } from "./sheetsClient";
+import type { OutboxOp } from "../domain/types";
+import { sheetsClient, SHEET_TABS } from "./sheetsClient";
 import {
   ENTITY_ORDER,
   ENTITY_STORES,
@@ -14,6 +16,13 @@ import {
   parseTimestamp,
   planFlush,
 } from "./syncLogic";
+import {
+  SYNCED_META_KEYS,
+  isSyncedMetaKey,
+  parseMetaValue,
+  serializeMetaValue,
+  hasCustomLocalMetaValue,
+} from "./metaSync";
 import { getAccessToken, clearAccessToken } from "../auth/googleAuth";
 
 export type SyncState = "idle" | "syncing" | "error" | "offline" | "needs_auth" | "no_sheet";
@@ -206,7 +215,12 @@ class SyncEngine {
    */
   private async pullRemoteAndDetectConflicts(token: string, spreadsheetId: string) {
     const outboxOps = await outboxRepository.getAll();
-    const pendingRecordIds = new Set(outboxOps.map((op) => op.recordId));
+    const pendingRecordIds = new Set(
+      outboxOps.filter((op) => op.entity !== "meta").map((op) => op.recordId),
+    );
+    const pendingMetaKeys = new Set(
+      outboxOps.filter((op) => op.entity === "meta").map((op) => op.recordId),
+    );
     const existingConflicts = await conflictRepository.getAll();
     const existingConflictIds = new Set(existingConflicts.map((c) => c.recordId));
 
@@ -221,12 +235,11 @@ class SyncEngine {
       }
     }
 
-    // Batch read all tabs in a single HTTP request
-    const allTabsData = await sheetsClient.readBatchTabs(
-      token,
-      spreadsheetId,
-      ENTITY_ORDER.map((e) => ENTITY_TABS[e]),
-    );
+    // Batch read all tabs (including AppMeta) in a single HTTP request
+    const allTabsData = await sheetsClient.readBatchTabs(token, spreadsheetId, [
+      ...ENTITY_ORDER.map((e) => ENTITY_TABS[e]),
+      SHEET_TABS.APP_META,
+    ]);
 
     let skippedRows = 0;
 
@@ -277,6 +290,68 @@ class SyncEngine {
       }
     }
 
+    // Sync portable AppMeta keys (settings, historical balance, per-year hives, channel overrides)
+    const remoteMetaRows = allTabsData[SHEET_TABS.APP_META] || [];
+    const localMeta = await metaRepository.get();
+    const seenRemoteMetaKeys = new Set<string>();
+    const metaUpdates: Record<string, unknown> = {};
+    const remoteMetaTimestamps: Record<string, string> = {};
+
+    for (const row of remoteMetaRows) {
+      const key = (row.key ?? "").trim();
+      if (!isSyncedMetaKey(key)) continue;
+      seenRemoteMetaKeys.add(key);
+
+      const remoteUpdatedAt =
+        row.updatedAt && !isNaN(new Date(row.updatedAt).getTime())
+          ? row.updatedAt
+          : "1970-01-01T00:00:00.000Z";
+      const localUpdatedAt = localMeta.metaUpdatedAt?.[key];
+
+      const action = decideMerge({
+        local: localUpdatedAt ? { updatedAt: localUpdatedAt } : null,
+        remote: { updatedAt: remoteUpdatedAt },
+        remoteIsTombstone: false,
+        hasPendingLocalOps: pendingMetaKeys.has(key),
+      });
+
+      if (action === "put") {
+        const parsed = parseMetaValue(key, row.value);
+        if (
+          parsed !== undefined ||
+          key === "apiaryName" ||
+          key === "importedHistoricalBalanceOre"
+        ) {
+          metaUpdates[key] = parsed;
+          remoteMetaTimestamps[key] = remoteUpdatedAt;
+        }
+      }
+    }
+
+    if (Object.keys(metaUpdates).length > 0) {
+      await metaRepository.applySyncedFromRemote(metaUpdates, remoteMetaTimestamps);
+    }
+
+    // Backfill existing local settings/balance/overrides not yet written to remote AppMeta
+    const now = new Date().toISOString();
+    const backfillOps: OutboxOp[] = [];
+    for (const key of SYNCED_META_KEYS) {
+      if (seenRemoteMetaKeys.has(key) || pendingMetaKeys.has(key)) continue;
+      if (hasCustomLocalMetaValue(key, localMeta) || !!localMeta.metaUpdatedAt?.[key]) {
+        const ts = localMeta.metaUpdatedAt?.[key] || now;
+        backfillOps.push(
+          createOutboxOp("meta", "update", key, {
+            key,
+            value: serializeMetaValue(key, localMeta[key]),
+            updatedAt: ts,
+          }),
+        );
+      }
+    }
+    if (backfillOps.length > 0) {
+      await metaRepository.enqueueOutboxOps(backfillOps);
+    }
+
     if (skippedRows > 0) {
       console.warn(`Hoppade över ${skippedRows} ogiltiga rader i kalkylarket.`);
     }
@@ -293,13 +368,11 @@ class SyncEngine {
     this.syncMessage = `Förbereder massynkronisering (${ops.length} ändringar)...`;
     this.notify();
 
-    // Pre-fetch column A for all tabs in a single batch read (fresh on every flush,
-    // so a retry after a lost response finds already-appended rows and updates them).
-    const colA = await sheetsClient.readBatchColumnA(
-      token,
-      spreadsheetId,
-      ENTITY_ORDER.map((e) => ENTITY_TABS[e]),
-    );
+    // Pre-fetch column A for all tabs (including AppMeta) in a single batch read
+    const colA = await sheetsClient.readBatchColumnA(token, spreadsheetId, [
+      ...ENTITY_ORDER.map((e) => ENTITY_TABS[e]),
+      SHEET_TABS.APP_META,
+    ]);
 
     const plan = planFlush(ops, colA);
 

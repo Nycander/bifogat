@@ -9,6 +9,7 @@ import {
   SyncConflict,
   AppMeta,
   EntityType,
+  OutboxEntityType,
 } from "../domain/types";
 import { generateUUID } from "../domain/validation";
 import {
@@ -18,13 +19,20 @@ import {
   deleteFromStore,
   saveEntityWithOutbox,
   deleteEntityWithOutbox,
+  saveMetaWithOutbox,
+  appendOutboxOps,
   clearStore,
   StoreName,
 } from "./db";
+import {
+  SYNCED_META_KEYS,
+  META_DEFAULTS,
+  serializeMetaValue,
+} from "../sync/metaSync";
 
 // Helper to create an outbox operation
 export function createOutboxOp(
-  entity: EntityType,
+  entity: OutboxEntityType,
   operation: "create" | "update" | "delete",
   recordId: string,
   payload?: any,
@@ -555,24 +563,40 @@ export const metaRepository = {
       if (meta.requireManualWriteConfirmation === undefined) {
         meta.requireManualWriteConfirmation = true;
       }
-      if (meta.defaultJarSizeGrams === undefined) meta.defaultJarSizeGrams = 500;
-      if (meta.defaultJarCount === undefined) meta.defaultJarCount = 24;
-      if (meta.defaultHoneyPriceOre === undefined) meta.defaultHoneyPriceOre = 7500;
-      if (meta.defaultHoneyPricePerKgOre === undefined) meta.defaultHoneyPricePerKgOre = 15000;
-      if (meta.defaultWaterThresholdPercent === undefined) meta.defaultWaterThresholdPercent = 18.0;
-      if (meta.defaultPaymentMethod === undefined) meta.defaultPaymentMethod = "Swish";
+      if (meta.defaultJarSizeGrams === undefined) meta.defaultJarSizeGrams = META_DEFAULTS.defaultJarSizeGrams;
+      if (meta.defaultJarCount === undefined) meta.defaultJarCount = META_DEFAULTS.defaultJarCount;
+      if (meta.defaultHoneyPriceOre === undefined) meta.defaultHoneyPriceOre = META_DEFAULTS.defaultHoneyPriceOre;
+      if (meta.defaultHoneyPricePerKgOre === undefined) meta.defaultHoneyPricePerKgOre = META_DEFAULTS.defaultHoneyPricePerKgOre;
+      if (meta.defaultWaterThresholdPercent === undefined) meta.defaultWaterThresholdPercent = META_DEFAULTS.defaultWaterThresholdPercent;
+      if (meta.defaultPaymentMethod === undefined) meta.defaultPaymentMethod = META_DEFAULTS.defaultPaymentMethod;
+
+      if (meta.customerChannelOverrides === undefined && typeof window !== "undefined") {
+        try {
+          const raw = window.localStorage.getItem("bifogat_channel_overrides");
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.keys(parsed).length > 0) {
+              meta.customerChannelOverrides = parsed;
+              await putInStore("meta", meta);
+            }
+          }
+        } catch {
+          // ignore localStorage read errors
+        }
+      }
+
       return meta;
     }
     const defaultMeta: AppMeta = {
       key: "config",
       schemaVersion: 1,
       requireManualWriteConfirmation: true,
-      defaultJarSizeGrams: 500,
-      defaultJarCount: 24,
-      defaultHoneyPriceOre: 7500,
-      defaultHoneyPricePerKgOre: 15000,
-      defaultWaterThresholdPercent: 18.0,
-      defaultPaymentMethod: "Swish",
+      defaultJarSizeGrams: META_DEFAULTS.defaultJarSizeGrams,
+      defaultJarCount: META_DEFAULTS.defaultJarCount,
+      defaultHoneyPriceOre: META_DEFAULTS.defaultHoneyPriceOre,
+      defaultHoneyPricePerKgOre: META_DEFAULTS.defaultHoneyPricePerKgOre,
+      defaultWaterThresholdPercent: META_DEFAULTS.defaultWaterThresholdPercent,
+      defaultPaymentMethod: META_DEFAULTS.defaultPaymentMethod,
     };
     await putInStore("meta", defaultMeta);
     return defaultMeta;
@@ -580,11 +604,87 @@ export const metaRepository = {
 
   async save(updates: Partial<Omit<AppMeta, "key">>): Promise<AppMeta> {
     const current = await this.get();
+    const now = new Date().toISOString();
+    const nextMetaUpdatedAt = { ...current.metaUpdatedAt };
+    const outboxOps: OutboxOp[] = [];
+
+    for (const key of SYNCED_META_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(updates, key)) {
+        const nextVal = updates[key];
+        const prevVal = current[key];
+        const serializedNext = serializeMetaValue(key, nextVal);
+        const serializedPrev = serializeMetaValue(key, prevVal);
+        if (serializedNext !== serializedPrev || !current.metaUpdatedAt?.[key]) {
+          nextMetaUpdatedAt[key] = now;
+          outboxOps.push(
+            createOutboxOp("meta", "update", key, {
+              key,
+              value: serializedNext,
+              updatedAt: now,
+            }),
+          );
+        }
+      }
+    }
+
     const updated: AppMeta = {
       ...current,
       ...updates,
+      metaUpdatedAt: outboxOps.length > 0 ? nextMetaUpdatedAt : current.metaUpdatedAt,
+    };
+
+    if (outboxOps.length > 0) {
+      await saveMetaWithOutbox(updated, outboxOps);
+    } else {
+      await putInStore("meta", updated);
+    }
+    return updated;
+  },
+
+  async applySyncedFromRemote(
+    updates: Partial<Omit<AppMeta, "key">>,
+    remoteUpdatedAtMap: Record<string, string>,
+  ): Promise<AppMeta> {
+    const current = await this.get();
+    const updated: AppMeta = {
+      ...current,
+      ...updates,
+      metaUpdatedAt: {
+        ...current.metaUpdatedAt,
+        ...remoteUpdatedAtMap,
+      },
     };
     await putInStore("meta", updated);
     return updated;
+  },
+
+  async enqueueOutboxOps(ops: OutboxOp[]): Promise<void> {
+    await appendOutboxOps(ops);
+  },
+
+  async resetSyncedState(): Promise<AppMeta> {
+    const current = await this.get();
+    const reset: AppMeta = {
+      key: "config",
+      schemaVersion: current.schemaVersion || 1,
+      spreadsheetId: current.spreadsheetId,
+      spreadsheetTitle: current.spreadsheetTitle,
+      requireManualWriteConfirmation: current.requireManualWriteConfirmation ?? true,
+      defaultJarSizeGrams: META_DEFAULTS.defaultJarSizeGrams,
+      defaultJarCount: META_DEFAULTS.defaultJarCount,
+      defaultHoneyPriceOre: META_DEFAULTS.defaultHoneyPriceOre,
+      defaultHoneyPricePerKgOre: META_DEFAULTS.defaultHoneyPricePerKgOre,
+      defaultWaterThresholdPercent: META_DEFAULTS.defaultWaterThresholdPercent,
+      defaultPaymentMethod: META_DEFAULTS.defaultPaymentMethod,
+    };
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem("bifogat_channel_overrides");
+      } catch {
+        // ignore storage errors
+      }
+    }
+    await putInStore("meta", reset);
+    return reset;
   },
 };

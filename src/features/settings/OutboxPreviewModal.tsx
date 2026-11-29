@@ -13,7 +13,9 @@ import {
   Droplet,
   Wallet,
   Calendar,
+  Sliders,
 } from "lucide-react";
+import { META_KEY_LABELS, isSyncedMetaKey } from "../../sync/metaSync";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
 import { BottomSheetDragHandle } from "../../components/ui/BottomSheetDragHandle";
 
@@ -52,6 +54,8 @@ export const OutboxPreviewModal: React.FC<OutboxPreviewModalProps> = ({
         return <Droplet size={16} color="var(--color-accent-dark)" />;
       case "transaction":
         return <Wallet size={16} color="var(--color-warning)" />;
+      case "meta":
+        return <Sliders size={16} color="var(--color-primary)" />;
     }
   };
 
@@ -120,6 +124,15 @@ export const OutboxPreviewModal: React.FC<OutboxPreviewModalProps> = ({
             </strong>
           </div>
         );
+      case "meta": {
+        const key = String(p.key || op.recordId || "");
+        const label = isSyncedMetaKey(key) ? META_KEY_LABELS[key] : key;
+        return (
+          <div>
+            <strong>Inställning ({label}):</strong> {p.value === "" ? "(rensad)" : String(p.value)}
+          </div>
+        );
+      }
     }
   };
 

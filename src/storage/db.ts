@@ -225,6 +225,45 @@ export async function deleteEntityWithOutbox(
 }
 
 /**
+ * Save AppMeta and append outbox operations in a single atomic transaction.
+ */
+export async function saveMetaWithOutbox(meta: AppMeta, outboxOps: OutboxOp[]): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["meta", "outbox"], "readwrite");
+    const metaStore = tx.objectStore("meta");
+    const outboxStore = tx.objectStore("outbox");
+
+    metaStore.put(meta);
+    for (const op of outboxOps) {
+      outboxStore.put(op);
+    }
+
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB-transaktionen avbröts"));
+  });
+}
+
+/**
+ * Append multiple outbox operations atomically.
+ */
+export async function appendOutboxOps(outboxOps: OutboxOp[]): Promise<void> {
+  if (outboxOps.length === 0) return;
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("outbox", "readwrite");
+    const outboxStore = tx.objectStore("outbox");
+    for (const op of outboxOps) {
+      outboxStore.put(op);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB-transaktionen avbröts"));
+  });
+}
+
+/**
  * Clear a specific store
  */
 export async function clearStore(storeName: StoreName): Promise<void> {

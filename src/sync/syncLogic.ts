@@ -11,6 +11,7 @@ import type {
 } from "../domain/types";
 import { parseSwedishDate } from "../domain/validation";
 import { SCHEMAS, SHEET_TABS } from "./sheetsClient";
+import { buildMetaRow } from "./metaSync";
 
 /**
  * Pure sync logic (no network, no IndexedDB) so it can be unit tested.
@@ -311,6 +312,32 @@ export function planFlush(ops: OutboxOp[], colA: Record<string, string[]>): Flus
     const latest = group[group.length - 1];
     const opIds = group.map((o) => o.id);
     const { entity, operation, recordId } = latest;
+
+    if (entity === "meta") {
+      const tab = SHEET_TABS.APP_META;
+      const rowIndex = (colA[tab] || []).indexOf(recordId);
+      const sheetRow = rowIndex + 1;
+
+      if (operation === "delete") {
+        if (rowIndex <= 0) {
+          plan.noopOpIds.push(...opIds);
+        } else {
+          plan.clears.push({ range: `${tab}!A${sheetRow}:Z${sheetRow}`, opIds });
+        }
+        continue;
+      }
+
+      const values = buildMetaRow(latest.payload, recordId);
+      if (rowIndex > 0) {
+        plan.updates.push({ range: `${tab}!A${sheetRow}:Z${sheetRow}`, values: [values], opIds });
+      } else {
+        const bucket = (plan.appends[tab] ||= { rows: [], opIds: [] });
+        bucket.rows.push(values);
+        bucket.opIds.push(...opIds);
+      }
+      continue;
+    }
+
     const tab = ENTITY_TABS[entity];
     const rowIndex = (colA[tab] || []).indexOf(recordId);
     const sheetRow = rowIndex + 1;

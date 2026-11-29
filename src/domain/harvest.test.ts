@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Harvest, JarFilling } from "./types.ts";
+import { Harvest, Hive, HiveEvent, JarFilling } from "./types.ts";
+import {
+  getProductionHivesCountForYear,
+  getSplitCreationYearFromNotes,
+  getActiveProductionHivesCount,
+} from "./harvestStats.ts";
 
 test("harvest effective yield calculation computes from jar fillings when scale weight is absent", () => {
   const harvestWithoutScaleWeight: Harvest = {
@@ -75,3 +80,106 @@ test("honey preparation type categorizes nyslungad vs rörd honey", () => {
   assert.equal(nyslungadJars, 12);
   assert.equal(rordJars, 24);
 });
+
+test("getSplitCreationYearFromNotes parses split creation year without matching mother hives", () => {
+  assert.equal(getSplitCreationYearFromNotes("Egen avläggare 2024"), "2024");
+  assert.equal(getSplitCreationYearFromNotes("Avläggare från 2025. Snäll."), "2025");
+  assert.equal(getSplitCreationYearFromNotes("Avläggare m drottning från österlen."), null);
+  assert.equal(getSplitCreationYearFromNotes("Tog avläggare 2024 från denna."), null);
+});
+
+test("getProductionHivesCountForYear excludes merged hives, creation-year avläggare, and respects manual overrides", () => {
+  const hives: Hive[] = [
+    {
+      id: "h-a",
+      name: "Kupa A",
+      status: "active",
+      createdAt: "2026-11-11T10:00:00Z",
+      updatedAt: "2026-11-11T10:00:00Z",
+    },
+    {
+      id: "h-b",
+      name: "Kupa B",
+      status: "active",
+      notes: "Egen avläggare 2024",
+      createdAt: "2026-11-11T10:00:00Z",
+      updatedAt: "2026-11-11T10:00:00Z",
+    },
+    {
+      id: "h-c",
+      name: "Kupa C",
+      status: "active",
+      notes: "Avläggare m drottning från österlen. Snälla.",
+      createdAt: "2026-11-11T10:00:00Z",
+      updatedAt: "2026-11-11T10:00:00Z",
+    },
+    {
+      id: "h-av24",
+      name: "Avläggare 2024",
+      status: "merged",
+      createdAt: "2026-11-11T10:00:00Z",
+      updatedAt: "2026-11-11T10:00:00Z",
+    },
+    {
+      id: "h-av26",
+      name: "Avläggare 2026",
+      status: "merged",
+      createdAt: "2026-11-11T10:00:00Z",
+      updatedAt: "2026-11-11T10:00:00Z",
+    },
+  ];
+
+  const events: HiveEvent[] = [
+    // 2024 feeding/wintering events across A, B, C, Avläggare 2024
+    ...["h-a", "h-b", "h-c", "h-av24"].map((hiveId, i) => ({
+      id: `e24-${i}`,
+      hiveId,
+      date: "2024-08-29",
+      type: "feeding" as const,
+      title: "Invintring",
+      notes: "",
+      createdAt: "2026-11-11T10:00:00Z",
+      updatedAt: "2026-11-11T10:00:00Z",
+    })),
+    // 2025 & 2026 events across A, B, C
+    ...["h-a", "h-b", "h-c"].map((hiveId, i) => ({
+      id: `e25-${i}`,
+      hiveId,
+      date: "2025-05-15",
+      type: "inspection" as const,
+      title: "Vårkoll",
+      notes: "",
+      createdAt: "2026-11-11T10:00:00Z",
+      updatedAt: "2026-11-11T10:00:00Z",
+    })),
+    ...["h-a", "h-b", "h-c", "h-av26"].map((hiveId, i) => ({
+      id: `e26-${i}`,
+      hiveId,
+      date: "2026-06-10",
+      type: "inspection" as const,
+      title: "Skattlåda",
+      notes: "",
+      createdAt: "2026-11-11T10:00:00Z",
+      updatedAt: "2026-11-11T10:00:00Z",
+    })),
+  ];
+
+  // 2024 automatically excludes Kupa B ("Egen avläggare 2024") and Avläggare 2024 (merged)
+  const auto2024 = getProductionHivesCountForYear("2024", hives, events, []);
+  assert.equal(auto2024.count, 2);
+  assert.equal(auto2024.isManualOverride, false);
+
+  // 2025 & 2026 include Kupa A, B, C (3) while excluding merged avläggare
+  assert.equal(getProductionHivesCountForYear("2025", hives, events, []).count, 3);
+  assert.equal(getProductionHivesCountForYear("2026", hives, events, []).count, 3);
+
+  // Manual override sets 2024 to 1 while leaving 2025 & 2026 untouched
+  const override2024 = getProductionHivesCountForYear("2024", hives, events, [], { "2024": 1 });
+  assert.equal(override2024.count, 1);
+  assert.equal(override2024.autoCount, 2);
+  assert.equal(override2024.isManualOverride, true);
+  assert.equal(getProductionHivesCountForYear("2025", hives, events, [], { "2024": 1 }).count, 3);
+
+  assert.equal(getActiveProductionHivesCount(hives), 3);
+});
+

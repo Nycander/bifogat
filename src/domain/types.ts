@@ -89,11 +89,12 @@ export interface Transaction {
 }
 
 export type EntityType = "hive" | "event" | "task" | "harvest" | "transaction";
+export type OutboxEntityType = EntityType | "meta";
 export type OperationType = "create" | "update" | "delete";
 
 export interface OutboxOp {
   id: string; // stable operation UUID
-  entity: EntityType;
+  entity: OutboxEntityType;
   operation: OperationType;
   recordId: string;
   payload?: any;
@@ -127,4 +128,7 @@ export interface AppMeta {
   defaultWaterThresholdPercent?: number; // e.g. 18.0 (%)
   defaultPaymentMethod?: string; // e.g. "Swish"
   apiaryName?: string; // e.g. "Huvudbigården"
+  productionHivesByYear?: Record<string, number>; // manual per-season harvested hive counts
+  customerChannelOverrides?: Record<string, "consumer" | "channel">; // manual consumer vs sales channel overrides
+  metaUpdatedAt?: Record<string, string>; // per-key updatedAt timestamps for AppMeta Google Sheets sync
 }

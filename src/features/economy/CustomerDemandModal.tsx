@@ -21,6 +21,8 @@ import { CustomerDrilldownSubModal } from "./CustomerDrilldownSubModal";
 
 interface CustomerDemandModalProps {
   transactions: Transaction[];
+  channelOverrides?: Record<string, "consumer" | "channel">;
+  onUpdateChannelOverrides?: (next: Record<string, "consumer" | "channel">) => Promise<void>;
   onClose: () => void;
 }
 
@@ -29,6 +31,8 @@ type SortOption = "annual_demand" | "total_jars" | "total_spent" | "years" | "la
 
 export const CustomerDemandModal: React.FC<CustomerDemandModalProps> = ({
   transactions,
+  channelOverrides: propChannelOverrides,
+  onUpdateChannelOverrides,
   onClose,
 }) => {
   const { contentRef, backdropRef, bottomSheetHandlers } = useBottomSheet({ onClose });
@@ -44,8 +48,10 @@ export const CustomerDemandModal: React.FC<CustomerDemandModalProps> = ({
   const [showMethodology, setShowMethodology] = useState(false);
   const [selectedCustomerName, setSelectedCustomerName] = useState<string | null>(null);
 
-  // Manual channel overrides stored in localStorage
-  const [channelOverrides, setChannelOverrides] = useState<Record<string, "consumer" | "channel">>(() => {
+  const [localChannelOverrides, setLocalChannelOverrides] = useState<
+    Record<string, "consumer" | "channel">
+  >(() => {
+    if (propChannelOverrides) return propChannelOverrides;
     if (typeof window === "undefined") return {};
     try {
       const raw = localStorage.getItem("bifogat_channel_overrides");
@@ -55,14 +61,18 @@ export const CustomerDemandModal: React.FC<CustomerDemandModalProps> = ({
     }
   });
 
+  const channelOverrides = propChannelOverrides ?? localChannelOverrides;
+
   const handleToggleCustomerChannel = (customerName: string, isChannelNow: boolean) => {
     const key = customerName.toLowerCase().trim();
     const next: Record<string, "consumer" | "channel"> = {
       ...channelOverrides,
       [key]: isChannelNow ? "consumer" : "channel",
     };
-    setChannelOverrides(next);
-    if (typeof window !== "undefined") {
+    setLocalChannelOverrides(next);
+    if (onUpdateChannelOverrides) {
+      onUpdateChannelOverrides(next);
+    } else if (typeof window !== "undefined") {
       localStorage.setItem("bifogat_channel_overrides", JSON.stringify(next));
     }
   };
