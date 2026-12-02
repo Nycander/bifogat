@@ -282,7 +282,10 @@ function AppContent() {
     initAuth(
       (user) => {
         setCurrentUser(user);
-        syncEngine.triggerSync().then(() => reloadData());
+        syncEngine
+          .triggerSync()
+          .then(() => reloadData())
+          .catch(() => {});
       },
       () => {
         setCurrentUser(null);
@@ -591,6 +594,7 @@ function AppContent() {
     hiveId?: string;
     honeyWeightGrams?: number;
     waterContentPercent?: number;
+    bottlingCompleted?: boolean;
     notes?: string;
   }) => {
     if (editingHarvest) {
@@ -600,6 +604,28 @@ function AppContent() {
     }
     await reloadData();
     setEditingHarvest(undefined);
+  };
+
+  const handleToggleHarvestBottlingCompleted = async (harvestId: string, completed: boolean) => {
+    await harvestRepository.update(harvestId, {
+      bottlingCompleted: completed ? true : undefined,
+    });
+    await reloadData();
+
+    if (completed) {
+      showSnackbar({
+        message: "Partiet markerat som färdigtappat",
+        type: "success",
+        actionLabel: "Ångra",
+        onAction: async () => {
+          await harvestRepository.update(harvestId, { bottlingCompleted: undefined });
+          await reloadData();
+          showSnackbar({ message: "Tappning återöppnad", type: "info" });
+        },
+      });
+    } else {
+      showSnackbar({ message: "Tappning återöppnad", type: "info" });
+    }
   };
 
   const handleDeleteHarvest = async (id: string) => {
@@ -622,6 +648,7 @@ function AppContent() {
             honeyWeightGrams: existing.honeyWeightGrams,
             waterContentPercent: existing.waterContentPercent,
             fillings: existing.fillings,
+            bottlingCompleted: existing.bottlingCompleted,
             notes: existing.notes,
           });
           await reloadData();
@@ -639,9 +666,14 @@ function AppContent() {
       jarSizeGrams: number;
       honeyType?: HoneyPreparationType;
       notes?: string;
+      markCompleted?: boolean;
     },
   ) => {
-    await harvestRepository.addFilling(harvestId, fillingData);
+    const { markCompleted, ...fillingFields } = fillingData;
+    await harvestRepository.addFilling(harvestId, fillingFields);
+    if (markCompleted) {
+      await harvestRepository.update(harvestId, { bottlingCompleted: true });
+    }
     await reloadData();
   };
 
@@ -1021,6 +1053,7 @@ function AppContent() {
               setShowHarvestModal(true);
             }}
             onDeleteHarvest={handleDeleteHarvest}
+            onToggleBottlingCompleted={handleToggleHarvestBottlingCompleted}
             onOpenJarFilling={(harvestId) => {
               setFillingBatchId(harvestId);
               setShowJarFillingModal(true);
@@ -1221,6 +1254,8 @@ function AppContent() {
           hive={selectedHiveDetail}
           events={events}
           tasks={tasks}
+          harvests={harvests}
+          allHives={hives}
           onClose={() => setSelectedHiveDetail(null)}
           onLogEvent={(hiveId) => {
             setPreselectedHiveId(hiveId);

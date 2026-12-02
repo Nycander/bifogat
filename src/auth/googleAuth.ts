@@ -38,17 +38,63 @@ const tokenStore = (): Storage | null => {
   }
 };
 
-// Drop any token an older version left in localStorage.
-try {
-  if (typeof window !== "undefined") {
-    localStorage.removeItem(STORAGE_KEY_TOKEN);
-    localStorage.removeItem(STORAGE_KEY_TOKEN_TIME);
+const safeSessionGet = (key: string): string | null => {
+  try {
+    return tokenStore()?.getItem(key) ?? null;
+  } catch {
+    return null;
   }
-} catch {
-  // storage unavailable
-}
+};
 
-let cachedAccessToken: string | null = tokenStore()?.getItem(STORAGE_KEY_TOKEN) ?? null;
+const safeSessionSet = (key: string, value: string): void => {
+  try {
+    tokenStore()?.setItem(key, value);
+  } catch {
+    // storage unavailable
+  }
+};
+
+const safeSessionRemove = (key: string): void => {
+  try {
+    tokenStore()?.removeItem(key);
+  } catch {
+    // storage unavailable
+  }
+};
+
+const safeLocalSet = (key: string, value: string): void => {
+  try {
+    if (typeof window !== "undefined") {
+      localStorage.setItem(key, value);
+    }
+  } catch {
+    // storage unavailable
+  }
+};
+
+const safeLocalGet = (key: string): string | null => {
+  try {
+    return typeof window !== "undefined" ? localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+};
+
+const safeLocalRemove = (key: string): void => {
+  try {
+    if (typeof window !== "undefined") {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // storage unavailable
+  }
+};
+
+// Drop any token an older version left in localStorage.
+safeLocalRemove(STORAGE_KEY_TOKEN);
+safeLocalRemove(STORAGE_KEY_TOKEN_TIME);
+
+let cachedAccessToken: string | null = safeSessionGet(STORAGE_KEY_TOKEN);
 
 try {
   if (firebaseConfig.apiKey && firebaseConfig.apiKey.trim() !== "") {
@@ -99,7 +145,7 @@ export const getSavedUser = (): SavedUser | null => {
  * We check against a 50-minute threshold so tokens can be renewed BEFORE hitting 401 API errors.
  */
 export const isTokenFresh = (): boolean => {
-  const timeStr = tokenStore()?.getItem(STORAGE_KEY_TOKEN_TIME);
+  const timeStr = safeSessionGet(STORAGE_KEY_TOKEN_TIME);
   if (!timeStr) return false;
   const elapsed = Date.now() - parseInt(timeStr, 10);
   return elapsed < 50 * 60 * 1000;
@@ -114,7 +160,7 @@ export const getTokenDetails = (): {
   remainingMinutes: number;
   isFresh: boolean;
 } => {
-  const timeStr = tokenStore()?.getItem(STORAGE_KEY_TOKEN_TIME);
+  const timeStr = safeSessionGet(STORAGE_KEY_TOKEN_TIME);
   if (!timeStr) {
     return { createdAt: null, expiresAt: null, remainingMinutes: 0, isFresh: false };
   }
@@ -135,9 +181,8 @@ export const getTokenDetails = (): {
 
 export const clearAccessToken = (): void => {
   cachedAccessToken = null;
-  const store = tokenStore();
-  store?.removeItem(STORAGE_KEY_TOKEN);
-  store?.removeItem(STORAGE_KEY_TOKEN_TIME);
+  safeSessionRemove(STORAGE_KEY_TOKEN);
+  safeSessionRemove(STORAGE_KEY_TOKEN_TIME);
 };
 
 export const initAuth = (
@@ -146,7 +191,7 @@ export const initAuth = (
 ) => {
   // 1. Instant hydration from localStorage so UI does not flicker or reset
   const savedUser = getSavedUser();
-  const savedToken = isTokenFresh() ? tokenStore()?.getItem(STORAGE_KEY_TOKEN) : null;
+  const savedToken = isTokenFresh() ? safeSessionGet(STORAGE_KEY_TOKEN) : null;
   if (savedUser && onAuthSuccess) {
     onAuthSuccess(savedUser, savedToken || "");
   }
@@ -160,21 +205,21 @@ export const initAuth = (
   return onAuthStateChanged(auth, async (user: User | null) => {
     if (user) {
       // Re-read token from storage or memory
-      const token = isTokenFresh() ? cachedAccessToken || tokenStore()?.getItem(STORAGE_KEY_TOKEN) || "" : "";
+      const token = isTokenFresh() ? cachedAccessToken || safeSessionGet(STORAGE_KEY_TOKEN) || "" : "";
       const userData: SavedUser = {
         uid: user.uid,
         displayName: user.displayName,
         email: user.email,
         photoURL: user.photoURL,
       };
-      localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(userData));
+      safeLocalSet(STORAGE_KEY_USER, JSON.stringify(userData));
 
       if (onAuthSuccess) {
         onAuthSuccess(user, token);
       }
     } else if (!isSigningIn) {
       // If Firebase explicitly confirms no user and no saved session, clear
-      const hasStoredSession = localStorage.getItem(STORAGE_KEY_USER);
+      const hasStoredSession = safeLocalGet(STORAGE_KEY_USER);
       if (!hasStoredSession) {
         if (onAuthFailure) onAuthFailure();
       }
@@ -198,8 +243,8 @@ export const signInWithGoogle = async (): Promise<{
     }
 
     cachedAccessToken = credential.accessToken;
-    tokenStore()?.setItem(STORAGE_KEY_TOKEN, credential.accessToken);
-    tokenStore()?.setItem(STORAGE_KEY_TOKEN_TIME, Date.now().toString());
+    safeSessionSet(STORAGE_KEY_TOKEN, credential.accessToken);
+    safeSessionSet(STORAGE_KEY_TOKEN_TIME, Date.now().toString());
 
     const userData: SavedUser = {
       uid: result.user.uid,
@@ -207,7 +252,7 @@ export const signInWithGoogle = async (): Promise<{
       email: result.user.email,
       photoURL: result.user.photoURL,
     };
-    localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(userData));
+    safeLocalSet(STORAGE_KEY_USER, JSON.stringify(userData));
 
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error: any) {
@@ -223,7 +268,7 @@ export const getAccessToken = async (): Promise<string | null> => {
     return cachedAccessToken;
   }
 
-  const stored = tokenStore()?.getItem(STORAGE_KEY_TOKEN);
+  const stored = safeSessionGet(STORAGE_KEY_TOKEN);
   if (stored && isTokenFresh()) {
     cachedAccessToken = stored;
     return cachedAccessToken;
@@ -248,7 +293,5 @@ export const logoutGoogle = async (): Promise<void> => {
     }
   }
   clearAccessToken();
-  if (typeof window !== "undefined") {
-    localStorage.removeItem(STORAGE_KEY_USER);
-  }
+  safeLocalRemove(STORAGE_KEY_USER);
 };

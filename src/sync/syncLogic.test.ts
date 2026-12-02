@@ -38,6 +38,27 @@ test("harvest survives a push/pull round trip with every field", () => {
   const parsed = parseRemoteRow("harvest", rowToRecord(SHEET_TABS.HARVESTS, row));
   assert.deepEqual(parsed?.entity, harvest);
   assert.equal(parsed?.deletedAt, undefined);
+
+  const completedHarvest: Harvest = { ...harvest, bottlingCompleted: true };
+  const completedRow = buildRow("harvest", completedHarvest);
+  const parsedCompleted = parseRemoteRow(
+    "harvest",
+    rowToRecord(SHEET_TABS.HARVESTS, completedRow),
+  );
+  assert.deepEqual(parsedCompleted?.entity, completedHarvest);
+
+  // Google Sheets uppercases booleans to "TRUE" / "FALSE"
+  const upperRecord = { ...rowToRecord(SHEET_TABS.HARVESTS, completedRow), bottlingCompleted: "TRUE" };
+  assert.equal((parseRemoteRow("harvest", upperRecord)!.entity as Harvest).bottlingCompleted, true);
+  const falseRecord = { ...rowToRecord(SHEET_TABS.HARVESTS, completedRow), bottlingCompleted: "FALSE" };
+  assert.equal(
+    (parseRemoteRow("harvest", falseRecord)!.entity as Harvest).bottlingCompleted,
+    undefined,
+  );
+
+  // Old 15-column Harvests sheet header upgrades automatically when bottlingCompleted is appended
+  const legacyHeaders = SCHEMAS[SHEET_TABS.HARVESTS].slice(0, -1) as string[];
+  assert.equal(headersNeedWrite(legacyHeaders, SCHEMAS[SHEET_TABS.HARVESTS]), true);
 });
 
 test("every entity row has exactly one cell per schema column", () => {

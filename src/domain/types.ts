@@ -68,6 +68,7 @@ export interface Harvest {
   fillings?: JarFilling[]; // list of jar filling events recorded against this batch
   jarSizeGrams?: number; // e.g. 500 (legacy / default)
   jarCount?: number; // integer count (legacy / computed)
+  bottlingCompleted?: boolean; // true when batch has been marked as fully bottled/completed
   notes?: string;
   createdAt: string;
   updatedAt: string;

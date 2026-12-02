@@ -114,3 +114,69 @@ export function getActiveProductionHivesCount(hives: Hive[]): number {
   if (activeAny > 0) return activeAny;
   return hives.length > 0 ? hives.length : 1;
 }
+
+export interface HarvestBottlingSummary {
+  jarredGrams: number;
+  jarredKg: number;
+  totalJars: number;
+  jars500g: number;
+  nyslungadJars: number;
+  rordJars: number;
+  hasScaleEstimate: boolean;
+  totalExtractedKg: number;
+  remainingKg: number;
+  isBottlingCompleted: boolean;
+  statusLabel: "Färdigtappad" | "Löpande tappning";
+}
+
+export function getHarvestBottlingSummary(harvest: Harvest): HarvestBottlingSummary {
+  let jarredGrams = 0;
+  let totalJars = 0;
+  let jars500g = 0;
+  let nyslungadJars = 0;
+  let rordJars = 0;
+
+  if (harvest.fillings && harvest.fillings.length > 0) {
+    for (const f of harvest.fillings) {
+      const sz = f.jarSizeGrams || 500;
+      const cnt = f.jarCount || 0;
+      jarredGrams += cnt * sz;
+      totalJars += cnt;
+      if (sz === 500) jars500g += cnt;
+
+      if (f.honeyType === "nyslungad") {
+        nyslungadJars += cnt;
+      } else {
+        rordJars += cnt;
+      }
+    }
+  } else if (harvest.jarCount !== undefined) {
+    const cnt = harvest.jarCount;
+    const sz = harvest.jarSizeGrams || 500;
+    totalJars = cnt;
+    jarredGrams = cnt * sz;
+    if (sz === 500) jars500g = cnt;
+    rordJars = cnt;
+  }
+
+  const hasScaleEstimate = harvest.honeyWeightGrams !== undefined && harvest.honeyWeightGrams > 0;
+  const totalExtractedKg = (harvest.honeyWeightGrams || 0) / 1000;
+  const jarredKg = jarredGrams / 1000;
+  const remainingKg = Math.max(0, totalExtractedKg - jarredKg);
+  const isBottlingCompleted = Boolean(harvest.bottlingCompleted);
+
+  return {
+    jarredGrams,
+    jarredKg,
+    totalJars,
+    jars500g,
+    nyslungadJars,
+    rordJars,
+    hasScaleEstimate,
+    totalExtractedKg,
+    remainingKg,
+    isBottlingCompleted,
+    statusLabel: isBottlingCompleted ? "Färdigtappad" : "Löpande tappning",
+  };
+}
+

@@ -5,6 +5,7 @@ import {
   getProductionHivesCountForYear,
   getSplitCreationYearFromNotes,
   getActiveProductionHivesCount,
+  getHarvestBottlingSummary,
 } from "./harvestStats.ts";
 
 test("harvest effective yield calculation computes from jar fillings when scale weight is absent", () => {
@@ -182,4 +183,44 @@ test("getProductionHivesCountForYear excludes merged hives, creation-year avläg
 
   assert.equal(getActiveProductionHivesCount(hives), 3);
 });
+
+test("getHarvestBottlingSummary tracks ongoing vs completed bottling status cleanly", () => {
+  const baseHarvest: Harvest = {
+    id: "h-status-1",
+    date: "2026-07-10",
+    batchName: "Sommarskörd 2026",
+    fillings: [
+      {
+        id: "f1",
+        date: "2026-07-12",
+        jarCount: 24,
+        jarSizeGrams: 500,
+        honeyType: "rörd",
+        createdAt: "2026-07-12T10:00:00Z",
+      },
+    ],
+    createdAt: "2026-07-10T10:00:00Z",
+    updatedAt: "2026-07-12T10:00:00Z",
+  };
+
+  const ongoing = getHarvestBottlingSummary(baseHarvest);
+  assert.equal(ongoing.isBottlingCompleted, false);
+  assert.equal(ongoing.statusLabel, "Löpande tappning");
+  assert.equal(ongoing.jarredKg, 12);
+  assert.equal(ongoing.totalJars, 24);
+
+  const completed = getHarvestBottlingSummary({ ...baseHarvest, bottlingCompleted: true });
+  assert.equal(completed.isBottlingCompleted, true);
+  assert.equal(completed.statusLabel, "Färdigtappad");
+
+  const withEstimateCompleted = getHarvestBottlingSummary({
+    ...baseHarvest,
+    honeyWeightGrams: 13500,
+    bottlingCompleted: true,
+  });
+  assert.equal(withEstimateCompleted.hasScaleEstimate, true);
+  assert.equal(withEstimateCompleted.remainingKg, 1.5);
+  assert.equal(withEstimateCompleted.isBottlingCompleted, true);
+});
+
 

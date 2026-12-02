@@ -19,6 +19,7 @@ interface JarFillingModalProps {
       jarSizeGrams: number;
       honeyType?: HoneyPreparationType;
       notes?: string;
+      markCompleted?: boolean;
     },
   ) => Promise<void>;
 }
@@ -32,7 +33,9 @@ export const JarFillingModal: React.FC<JarFillingModalProps> = ({
   onSaveFilling,
 }) => {
   const [selectedHarvestId, setSelectedHarvestId] = useState(
-    initialHarvestId || (harvests[0]?.id ?? ""),
+    initialHarvestId ||
+      harvests.find((h) => !h.bottlingCompleted)?.id ||
+      (harvests[0]?.id ?? ""),
   );
   const [date, setDate] = useState(formatDate(new Date()));
   const [jarCount, setJarCount] = useState(String(defaultJarCount));
@@ -40,6 +43,7 @@ export const JarFillingModal: React.FC<JarFillingModalProps> = ({
   const [customJarSize, setCustomJarSize] = useState("");
   const [honeyType, setHoneyType] = useState<HoneyPreparationType>("rörd");
   const [notes, setNotes] = useState("");
+  const [markCompleted, setMarkCompleted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -113,6 +117,7 @@ export const JarFillingModal: React.FC<JarFillingModalProps> = ({
         jarSizeGrams: effectiveJarSize,
         honeyType,
         notes: notes.trim() || undefined,
+        markCompleted: markCompleted && !selectedHarvest?.bottlingCompleted,
       });
       onClose();
     } catch (err: any) {
@@ -186,9 +191,10 @@ export const JarFillingModal: React.FC<JarFillingModalProps> = ({
                 required
               >
                 {harvests.map((h) => {
-                  const title =
+                  const baseTitle =
                     h.batchName ||
                     `Skörd ${h.date} (${h.honeyWeightGrams ? (h.honeyWeightGrams / 1000).toFixed(1) + " kg" : "löpande tappning"})`;
+                  const title = h.bottlingCompleted ? `${baseTitle} (färdigtappad)` : baseTitle;
                   return (
                     <option key={h.id} value={h.id}>
                       {title}
@@ -429,8 +435,34 @@ export const JarFillingModal: React.FC<JarFillingModalProps> = ({
                 placeholder="t.ex. Parti 1, etiketterade med bäst-före 2028"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
+                autoComplete="off"
               />
             </div>
+
+            {!selectedHarvest?.bottlingCompleted && (
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.55rem",
+                  marginTop: "0.75rem",
+                  padding: "0.65rem 0.75rem",
+                  borderRadius: "8px",
+                  background: "var(--color-surface-inset)",
+                  border: "1px solid var(--color-border-subtle)",
+                  fontSize: "0.85rem",
+                  color: "var(--color-text-primary)",
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={markCompleted}
+                  onChange={(e) => setMarkCompleted(e.target.checked)}
+                />
+                <span>Markera partiet som färdigtappat efter denna tappning</span>
+              </label>
+            )}
           </div>
 
           {/* Pinned Modal Actions */}

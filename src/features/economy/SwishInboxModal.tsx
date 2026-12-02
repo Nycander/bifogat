@@ -76,7 +76,12 @@ export const SwishInboxModal: React.FC<SwishInboxModalProps> = ({
   const [step, setStep] = useState<"upload" | "inbox">("upload");
 
   // Global settings (prefer synced AppMeta default, fallback to localStorage or 95 kr)
-  const savedPrice = typeof window !== "undefined" ? localStorage.getItem("bifogat_honey_price_per_jar") : null;
+  let savedPrice: string | null = null;
+  try {
+    savedPrice = typeof window !== "undefined" ? localStorage.getItem("bifogat_honey_price_per_jar") : null;
+  } catch {
+    savedPrice = null;
+  }
   const initialPrice = defaultHoneyPriceOre
     ? Math.round(defaultHoneyPriceOre / 100)
     : savedPrice

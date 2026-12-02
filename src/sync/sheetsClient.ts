@@ -52,6 +52,7 @@ export const SCHEMAS = {
     "waterContentPercent",
     "fillings",
     "deletedAt",
+    "bottlingCompleted",
   ],
   [SHEET_TABS.TRANSACTIONS]: [
     "id",

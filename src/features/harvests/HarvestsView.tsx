@@ -3,11 +3,13 @@ import { Harvest, Hive, HiveEvent } from "../../domain/types";
 import {
   getProductionHivesCountForYear,
   getActiveProductionHivesCount,
+  getHarvestBottlingSummary,
 } from "../../domain/harvestStats";
 import {
   Plus,
   Minus,
   Check,
+  CheckCircle2,
   RotateCcw,
   Droplet,
   Calendar,
@@ -31,6 +33,7 @@ interface HarvestsViewProps {
   onOpenCreateHarvest: () => void;
   onEditHarvest: (harvest: Harvest) => void;
   onDeleteHarvest: (id: string) => Promise<void>;
+  onToggleBottlingCompleted?: (harvestId: string, completed: boolean) => Promise<void>;
   onOpenJarFilling: (harvestId?: string) => void;
   onDeleteFilling: (harvestId: string, fillingId: string) => Promise<void>;
   onOpenHoneySale?: () => void;
@@ -45,6 +48,7 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
   onOpenCreateHarvest,
   onEditHarvest,
   onDeleteHarvest,
+  onToggleBottlingCompleted,
   onOpenJarFilling,
   onDeleteFilling,
 }) => {
@@ -52,6 +56,7 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
   const [selectedYearFilter, setSelectedYearFilter] = useState<string>("all");
   const [expandedBatchIds, setExpandedBatchIds] = useState<Record<string, boolean>>({});
   const [editingYear, setEditingYear] = useState<string | null>(null);
+  const [togglingBatchId, setTogglingBatchId] = useState<string | null>(null);
 
   const toggleExpand = (id: string) => {
     setExpandedBatchIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -796,48 +801,28 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
             <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
               {filteredHarvests.map((harvest) => {
                 const isExpanded = expandedBatchIds[harvest.id] ?? false;
-
-                // Calculate jarred totals
-                let jarredGrams = 0;
-                let totalJars = 0;
-                let jars500g = 0;
-                let nyslungadBatchJars = 0;
-                let rordBatchJars = 0;
-
-                if (harvest.fillings && harvest.fillings.length > 0) {
-                  for (const f of harvest.fillings) {
-                    const sz = f.jarSizeGrams || 500;
-                    jarredGrams += (f.jarCount || 0) * sz;
-                    totalJars += f.jarCount || 0;
-                    if (sz === 500) jars500g += f.jarCount || 0;
-
-                    if (f.honeyType === "nyslungad") {
-                      nyslungadBatchJars += f.jarCount || 0;
-                    } else {
-                      rordBatchJars += f.jarCount || 0;
-                    }
-                  }
-                } else if (harvest.jarCount !== undefined) {
-                  totalJars = harvest.jarCount;
-                  const sz = harvest.jarSizeGrams || 500;
-                  jarredGrams = harvest.jarCount * sz;
-                  if (sz === 500) jars500g = harvest.jarCount;
-                  rordBatchJars = harvest.jarCount;
-                }
-
-                const hasScaleEstimate = harvest.honeyWeightGrams !== undefined && harvest.honeyWeightGrams > 0;
-                const totalExtractedKg = (harvest.honeyWeightGrams || 0) / 1000;
-                const jarredKg = jarredGrams / 1000;
-                const remainingKg = Math.max(0, totalExtractedKg - jarredKg);
+                const summary = getHarvestBottlingSummary(harvest);
+                const {
+                  totalJars,
+                  jars500g,
+                  nyslungadJars: nyslungadBatchJars,
+                  rordJars: rordBatchJars,
+                  hasScaleEstimate,
+                  totalExtractedKg,
+                  jarredKg,
+                  remainingKg,
+                  isBottlingCompleted,
+                } = summary;
 
                 const dragPeriodDisplay = harvest.dragPeriod || harvest.collectedDates;
+                const isTogglingThis = togglingBatchId === harvest.id;
 
                 return (
                   <div
                     key={harvest.id}
                     className="card"
                     style={{
-                      border: "1px solid var(--color-border-default)",
+                      border: `1px solid ${isBottlingCompleted ? "var(--color-success-border)" : "var(--color-border-default)"}`,
                       borderRadius: "10px",
                       padding: "1rem",
                       background: "var(--color-surface-bg)",
@@ -866,6 +851,22 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
                           >
                             {harvest.batchName || `Skörd ${harvest.date}`}
                           </h3>
+                          {isBottlingCompleted && (
+                            <span
+                              className="badge badge-success"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "0.25rem",
+                                padding: "0.2rem 0.55rem",
+                                fontSize: "0.75rem",
+                                fontWeight: 600,
+                              }}
+                            >
+                              <CheckCircle2 size={12} />
+                              <span>Färdigtappad</span>
+                            </span>
+                          )}
                           {harvest.waterContentPercent !== undefined && (
                             <span
                               style={{
@@ -937,23 +938,29 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
 
                       {/* Actions */}
                       <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+                        {!isBottlingCompleted && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => onOpenJarFilling(harvest.id)}
+                            style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+                          >
+                            <PackageCheck size={15} />
+                            <span>Tappa</span>
+                          </button>
+                        )}
                         <button
-                          className="btn btn-primary btn-sm"
-                          onClick={() => onOpenJarFilling(harvest.id)}
-                          style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
-                        >
-                          <PackageCheck size={15} />
-                          <span>Tappa</span>
-                        </button>
-                        <button
+                          type="button"
                           className="btn btn-secondary btn-sm"
                           onClick={() => onEditHarvest(harvest)}
                           title="Redigera parti"
+                          aria-label={`Redigera ${harvest.batchName || `Skörd ${harvest.date}`}`}
                           style={{ padding: "0.35rem 0.5rem" }}
                         >
                           <Edit2 size={14} />
                         </button>
                         <button
+                          type="button"
                           className="btn btn-danger btn-sm"
                           onClick={() => {
                             if (confirm(`Är du säker på att du vill ta bort ${harvest.batchName || "denna skörd"}?`)) {
@@ -961,6 +968,7 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
                             }
                           }}
                           title="Ta bort parti"
+                          aria-label={`Ta bort ${harvest.batchName || `Skörd ${harvest.date}`}`}
                           style={{ padding: "0.35rem 0.5rem" }}
                         >
                           <Trash2 size={14} />
@@ -972,96 +980,187 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
                     <div
                       className="box-inset"
                       style={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))",
-                        gap: "0.6rem",
                         padding: "0.75rem",
                         marginBottom: "0.75rem",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "0.65rem",
                       }}
                     >
-                      {hasScaleEstimate ? (
-                        <>
-                          <div>
-                            <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
-                              Slungat
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))",
+                          gap: "0.6rem",
+                        }}
+                      >
+                        {hasScaleEstimate ? (
+                          <>
+                            <div>
+                              <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
+                                Slungat
+                              </div>
+                              <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--color-text-primary)" }}>
+                                {totalExtractedKg.toFixed(1).replace(".", ",")} kg
+                              </div>
                             </div>
-                            <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--color-text-primary)" }}>
-                              {totalExtractedKg.toFixed(1).replace(".", ",")} kg
-                            </div>
-                          </div>
 
-                          <div>
-                            <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
-                              Burkat
+                            <div>
+                              <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
+                                Burkat
+                              </div>
+                              <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--color-success-text)" }}>
+                                {jarredKg.toFixed(1).replace(".", ",")} kg
+                              </div>
+                              <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+                                {totalJars} st ({jars500g} st 500g)
+                              </div>
                             </div>
-                            <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--color-success-text)" }}>
-                              {jarredKg.toFixed(1).replace(".", ",")} kg
-                            </div>
-                            <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-                              {totalJars} st ({jars500g} st 500g)
-                            </div>
-                          </div>
 
-                          <div>
-                            <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
-                              Kvar
+                            <div>
+                              <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
+                                {isBottlingCompleted ? "Ej tappat" : "Kvar"}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: "1.1rem",
+                                  fontWeight: 700,
+                                  color: isBottlingCompleted
+                                    ? "var(--color-text-muted)"
+                                    : remainingKg > 0
+                                      ? "var(--color-warning-text)"
+                                      : "var(--color-success-text)",
+                                }}
+                              >
+                                {remainingKg.toFixed(1).replace(".", ",")} kg
+                              </div>
                             </div>
-                            <div
+                          </>
+                        ) : (
+                          <>
+                            <div>
+                              <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
+                                Burkat
+                              </div>
+                              <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--color-success-text)" }}>
+                                {jarredKg.toFixed(1).replace(".", ",")} kg
+                              </div>
+                              <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+                                {totalJars} st ({jars500g} st 500g)
+                              </div>
+                            </div>
+
+                            <div>
+                              <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
+                                Beredning
+                              </div>
+                              <div style={{ fontSize: "0.85rem", color: "var(--color-text-primary)" }}>
+                                {nyslungadBatchJars > 0 && (
+                                  <span>
+                                    <Droplet size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "2px" }} />
+                                    {nyslungadBatchJars} nyslungad{" "}
+                                  </span>
+                                )}
+                                {rordBatchJars > 0 && (
+                                  <span>
+                                    <Sparkles size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "2px" }} />
+                                    {rordBatchJars} rörd
+                                  </span>
+                                )}
+                                {totalJars === 0 && "Ej tappad"}
+                              </div>
+                            </div>
+                          </>
+                        )}
+                      </div>
+
+                      {/* Status row with inline action button */}
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          flexWrap: "wrap",
+                          gap: "0.5rem",
+                          paddingTop: "0.6rem",
+                          borderTop: "1px solid var(--color-border-subtle)",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                          <span style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
+                            Status:
+                          </span>
+                          {isBottlingCompleted ? (
+                            <span
                               style={{
-                                fontSize: "1.1rem",
+                                fontSize: "0.9rem",
                                 fontWeight: 700,
-                                color: remainingKg > 0 ? "var(--color-warning-text)" : "var(--color-success-text)",
+                                color: "var(--color-success-text)",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "0.3rem",
                               }}
                             >
-                              {remainingKg.toFixed(1).replace(".", ",")} kg
-                            </div>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div>
-                            <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
-                              Burkat
-                            </div>
-                            <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--color-success-text)" }}>
-                              {jarredKg.toFixed(1).replace(".", ",")} kg
-                            </div>
-                            <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-                              {totalJars} st ({jars500g} st 500g)
-                            </div>
-                          </div>
+                              <CheckCircle2 size={15} />
+                              <span>{summary.statusLabel}</span>
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--color-primary-base)" }}>
+                              {summary.statusLabel}
+                            </span>
+                          )}
+                        </div>
 
-                          <div>
-                            <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
-                              Status
-                            </div>
-                            <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--color-primary-base)" }}>
-                              Löpande tappning
-                            </div>
-                          </div>
-
-                          <div>
-                            <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
-                              Beredning
-                            </div>
-                            <div style={{ fontSize: "0.85rem", color: "var(--color-text-primary)" }}>
-                              {nyslungadBatchJars > 0 && (
-                                <span>
-                                  <Droplet size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "2px" }} />
-                                  {nyslungadBatchJars} nyslungad{" "}
-                                </span>
-                              )}
-                              {rordBatchJars > 0 && (
-                                <span>
-                                  <Sparkles size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "2px" }} />
-                                  {rordBatchJars} rörd
-                                </span>
-                              )}
-                              {totalJars === 0 && "Ej tappad"}
-                            </div>
-                          </div>
-                        </>
-                      )}
+                        {onToggleBottlingCompleted && (
+                          !isBottlingCompleted ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={isTogglingThis}
+                              onClick={async () => {
+                                setTogglingBatchId(harvest.id);
+                                try {
+                                  await onToggleBottlingCompleted(harvest.id, true);
+                                } finally {
+                                  setTogglingBatchId(null);
+                                }
+                              }}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "0.35rem",
+                                color: "var(--color-success-text)",
+                                borderColor: "var(--color-success-border)",
+                                background: "var(--color-success-surface)",
+                              }}
+                            >
+                              <CheckCircle2 size={14} />
+                              <span>
+                                {isTogglingThis ? "Sparar..." : "Markera som färdigtappad"}
+                              </span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={isTogglingThis}
+                              onClick={async () => {
+                                setTogglingBatchId(harvest.id);
+                                try {
+                                  await onToggleBottlingCompleted(harvest.id, false);
+                                } finally {
+                                  setTogglingBatchId(null);
+                                }
+                              }}
+                              title="Återöppna partiet för fortsatt tappning"
+                              style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+                            >
+                              <RotateCcw size={14} />
+                              <span>{isTogglingThis ? "Sparar..." : "Återöppna"}</span>
+                            </button>
+                          )
+                        )}
+                      </div>
                     </div>
 
                     {/* Honey Type Tags if any jars recorded */}
@@ -1102,32 +1201,34 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
                       </div>
                     )}
 
-                    {/* Fillings Accordion */}
+                    {/* Fillings Accordion Toggle */}
                     {harvest.fillings && harvest.fillings.length > 0 && (
-                      <div style={{ marginTop: "0.5rem" }}>
-                        <button
-                          type="button"
-                          onClick={() => toggleExpand(harvest.id)}
-                          style={{
-                            background: "none",
-                            border: "none",
-                            fontSize: "0.8rem",
-                            color: "var(--color-primary-base)",
-                            fontWeight: 600,
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "0.3rem",
-                            padding: "0.2rem 0",
-                          }}
-                        >
-                          {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                          <span>
-                            {isExpanded ? "Dölj" : "Visa"} tappningar ({harvest.fillings.length})
-                          </span>
-                        </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(harvest.id)}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          fontSize: "0.8rem",
+                          color: "var(--color-primary-base)",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "0.3rem",
+                          padding: "0.2rem 0",
+                          marginTop: "0.5rem",
+                        }}
+                      >
+                        {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                        <span>
+                          {isExpanded ? "Dölj" : "Visa"} tappningar ({harvest.fillings.length})
+                        </span>
+                      </button>
+                    )}
 
-                        {isExpanded && (
+                    {/* Expanded Fillings List */}
+                    {harvest.fillings && harvest.fillings.length > 0 && isExpanded && (
                           <div
                             style={{
                               marginTop: "0.5rem",
@@ -1196,8 +1297,6 @@ export const HarvestsView: React.FC<HarvestsViewProps> = ({
                             })}
                           </div>
                         )}
-                      </div>
-                    )}
                   </div>
                 );
               })}

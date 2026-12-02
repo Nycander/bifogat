@@ -213,6 +213,9 @@ export function validateHarvest(harvest: Partial<Harvest>): { valid: boolean; er
   if (harvest.jarCount !== undefined && harvest.jarCount < 0) {
     errors.push("Antal burkar kan inte vara negativt");
   }
+  if (harvest.bottlingCompleted !== undefined && typeof harvest.bottlingCompleted !== "boolean") {
+    errors.push("Ogiltig tappningsstatus");
+  }
   return { valid: errors.length === 0, errors };
 }
 

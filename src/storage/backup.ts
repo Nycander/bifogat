@@ -10,6 +10,7 @@ const isObj = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.i
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 const isTs = (v: unknown): v is string => typeof v === "string" && !isNaN(new Date(v).getTime());
 const optNum = (v: unknown) => v === undefined || v === null || Number.isFinite(v);
+const optBool = (v: unknown) => v === undefined || v === null || typeof v === "boolean";
 
 const CHECKS: Record<EntityType, (r: Rec) => boolean> = {
   hive: (r) => nonEmpty(r.name),
@@ -19,7 +20,8 @@ const CHECKS: Record<EntityType, (r: Rec) => boolean> = {
     !!parseSwedishDate(r.date) &&
     optNum(r.honeyWeightGrams) &&
     optNum(r.jarCount) &&
-    optNum(r.jarSizeGrams),
+    optNum(r.jarSizeGrams) &&
+    optBool(r.bottlingCompleted),
   transaction: (r) => !!parseSwedishDate(r.date) && Number.isFinite(r.amountOre),
 };
 

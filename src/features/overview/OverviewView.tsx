@@ -33,15 +33,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const openTasks = tasks.filter((t) => t.status === "open").slice(0, 4);
   const recentEvents = events.slice(0, 5);
 
-  const totalBalanceOre = transactions.reduce((acc, t) => acc + (t.amountOre || 0), 0);
+  const totalBalanceOre = transactions.reduce((acc, t) => acc + (Number(t.amountOre) || 0), 0);
 
   // Current year honey kg
   const currentYear = new Date().getFullYear().toString();
   const currentYearGrams = harvests
-    .filter((h) => h.date.startsWith(currentYear))
+    .filter((h) => (h.date || "").startsWith(currentYear))
     .reduce((acc, h) => acc + (h.honeyWeightGrams || 0), 0);
   const currentYearJars = harvests
-    .filter((h) => h.date.startsWith(currentYear))
+    .filter((h) => (h.date || "").startsWith(currentYear))
     .reduce((acc, h) => {
       if (h.fillings && h.fillings.length > 0) {
         return acc + h.fillings.reduce((sum, f) => sum + (f.jarCount || 0), 0);

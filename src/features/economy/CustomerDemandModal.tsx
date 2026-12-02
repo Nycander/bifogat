@@ -73,7 +73,11 @@ export const CustomerDemandModal: React.FC<CustomerDemandModalProps> = ({
     if (onUpdateChannelOverrides) {
       onUpdateChannelOverrides(next);
     } else if (typeof window !== "undefined") {
-      localStorage.setItem("bifogat_channel_overrides", JSON.stringify(next));
+      try {
+        localStorage.setItem("bifogat_channel_overrides", JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
     }
   };
 

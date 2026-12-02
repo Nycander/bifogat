@@ -109,6 +109,7 @@ export const OutboxPreviewModal: React.FC<OutboxPreviewModalProps> = ({
             <strong>Skörd ({p.date}):</strong>{" "}
             {p.honeyWeightGrams ? `${(p.honeyWeightGrams / 1000).toFixed(1)} kg` : ""}{" "}
             {p.jarCount ? `${p.jarCount} st burkar` : ""}
+            {p.bottlingCompleted ? " · Färdigtappad" : ""}
           </div>
         );
       case "transaction":

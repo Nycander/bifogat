@@ -20,9 +20,52 @@ export default defineConfig(() => {
     basePath = `${basePath}/`;
   }
 
+  const disableHmr = process.env.DISABLE_HMR === "true" || Boolean(process.env.APP_URL);
+
+  const devServiceWorkerCleanupPlugin = {
+    name: "dev-sw-cleanup",
+    configureServer(server: {
+      middlewares: {
+        use: (
+          fn: (
+            req: { url?: string },
+            res: {
+              statusCode: number;
+              setHeader: (name: string, value: string) => void;
+              end: (body: string) => void;
+            },
+            next: () => void,
+          ) => void,
+        ) => void;
+      };
+    }) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url || "").split("?")[0];
+        if (pathname.endsWith("/sw.js")) {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+          res.end(
+            `self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",(e)=>{e.waitUntil((async()=>{try{const keys=await caches.keys();await Promise.all(keys.map((k)=>caches.delete(k)));}catch{}await self.registration.unregister();const clients=await self.clients.matchAll({type:"window"});for(const c of clients){c.navigate(c.url);}})());});`,
+          );
+          return;
+        }
+        if (pathname.endsWith("/registerSW.js")) {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+          res.end(`/* no-op in dev */`);
+          return;
+        }
+        next();
+      });
+    },
+  };
+
   return {
     base: basePath,
     plugins: [
+      devServiceWorkerCleanupPlugin,
       react(),
       VitePWA({
         registerType: "autoUpdate",
@@ -126,9 +169,13 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      hmr: process.env.DISABLE_HMR !== "true",
-      watch: process.env.DISABLE_HMR === "true" ? null : {},
+      // HMR is disabled in AI Studio via DISABLE_HMR or APP_URL env var.
+      hmr: !disableHmr,
+      watch: disableHmr ? null : {},
+      allowedHosts: true as const,
+    },
+    preview: {
+      allowedHosts: true as const,
     },
   };
 });

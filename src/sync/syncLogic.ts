@@ -79,6 +79,8 @@ export function buildRow(entity: EntityType, payload: any, fallbackId?: string):
         return typeof p.amountOre === "number" ? p.amountOre : 0;
       case "fillings":
         return Array.isArray(p.fillings) && p.fillings.length > 0 ? JSON.stringify(p.fillings) : "";
+      case "bottlingCompleted":
+        return p.bottlingCompleted ? "true" : "";
       default: {
         const v = p[col];
         return v === undefined || v === null ? "" : v;
@@ -140,6 +142,12 @@ function parseFillings(v: string | undefined): JarFilling[] | undefined {
   } catch {
     return undefined;
   }
+}
+
+function parseOptionalTrue(v: string | undefined): true | undefined {
+  const t = str(v)?.toLowerCase();
+  if (t === "true" || t === "1" || t === "ja") return true;
+  return undefined;
 }
 
 export interface ParsedRemote {
@@ -206,6 +214,7 @@ export function parseRemoteRow(entity: EntityType, r: Record<string, string>): P
     case "harvest": {
       const date = parseSwedishDate(r.date);
       if (!date) return null;
+      const bottlingCompleted = parseOptionalTrue(r.bottlingCompleted);
       const harvest: Harvest = {
         id,
         date,
@@ -218,6 +227,7 @@ export function parseRemoteRow(entity: EntityType, r: Record<string, string>): P
         jarSizeGrams: int(r.jarSizeGrams),
         jarCount: int(r.jarCount),
         fillings: parseFillings(r.fillings),
+        ...(bottlingCompleted ? { bottlingCompleted: true } : {}),
         notes: str(r.notes),
         createdAt,
         updatedAt,

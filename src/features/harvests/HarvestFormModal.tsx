@@ -18,6 +18,7 @@ interface HarvestFormModalProps {
     hiveId?: string;
     honeyWeightGrams?: number;
     waterContentPercent?: number;
+    bottlingCompleted?: boolean;
     notes?: string;
   }) => Promise<void>;
 }
@@ -75,6 +76,7 @@ export const HarvestFormModal: React.FC<HarvestFormModalProps> = ({
   const [waterContent, setWaterContent] = useState(
     harvest?.waterContentPercent !== undefined ? harvest.waterContentPercent.toString() : "",
   );
+  const [bottlingCompleted, setBottlingCompleted] = useState(Boolean(harvest?.bottlingCompleted));
   const [notes, setNotes] = useState(harvest?.notes || "");
   const [showNotesField, setShowNotesField] = useState(Boolean(harvest?.notes));
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -171,6 +173,7 @@ export const HarvestFormModal: React.FC<HarvestFormModalProps> = ({
         hiveId: hiveId || undefined,
         honeyWeightGrams,
         waterContentPercent: parsedWaterContent,
+        bottlingCompleted: harvest ? (bottlingCompleted ? true : undefined) : undefined,
         notes: notes.trim() || undefined,
       });
       onClose();
@@ -519,6 +522,31 @@ export const HarvestFormModal: React.FC<HarvestFormModalProps> = ({
                 </div>
               )}
             </div>
+
+            {harvest && (
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.55rem",
+                  marginTop: "0.75rem",
+                  padding: "0.65rem 0.75rem",
+                  borderRadius: "8px",
+                  background: "var(--color-surface-inset)",
+                  border: "1px solid var(--color-border-subtle)",
+                  fontSize: "0.85rem",
+                  color: "var(--color-text-primary)",
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={bottlingCompleted}
+                  onChange={(e) => setBottlingCompleted(e.target.checked)}
+                />
+                <span>Partiet är färdigtappat (avsluta löpande tappning)</span>
+              </label>
+            )}
           </div>
 
           {/* Pinned Modal Actions */}
