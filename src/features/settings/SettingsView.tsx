@@ -18,6 +18,7 @@ import {
   Sliders,
   Check,
 } from "lucide-react";
+import { SpreadsheetSetupPanel } from "./SpreadsheetSetupPanel";
 
 interface SettingsViewProps {
   meta: AppMeta;
@@ -64,9 +65,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRestoreBackup,
   onClearLocalData,
 }) => {
-  const [spreadsheetInput, setSpreadsheetInput] = useState(meta.spreadsheetId || "");
-  const [isCreatingSheet, setIsCreatingSheet] = useState(false);
-  const [sheetMessage, setSheetMessage] = useState<string | null>(null);
+  const [showSheetSelector, setShowSheetSelector] = useState(false);
 
   // Beekeeping Defaults State
   const [jarSizeInput, setJarSizeInput] = useState<number>(meta.defaultJarSizeGrams ?? 500);
@@ -85,7 +84,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setSpreadsheetInput(meta.spreadsheetId || "");
+    if (meta.spreadsheetId) {
+      setShowSheetSelector(false);
+    }
   }, [meta.spreadsheetId]);
 
   useEffect(() => {
@@ -101,26 +102,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     meta.defaultHoneyPricePerKgOre,
     meta.defaultWaterThresholdPercent,
   ]);
-
-  const handleSaveSheetId = async () => {
-    if (!spreadsheetInput.trim()) return;
-    await onSaveSpreadsheetId(spreadsheetInput.trim());
-    setSheetMessage("Kalkylarks-ID har sparats!");
-    setTimeout(() => setSheetMessage(null), 3000);
-  };
-
-  const handleCreateSheet = async () => {
-    try {
-      setIsCreatingSheet(true);
-      setSheetMessage(null);
-      await onCreateNewSpreadsheet();
-      setSheetMessage("Ett nytt Google Kalkylark har skapats och kopplats!");
-    } catch (err: any) {
-      setSheetMessage(`Fel: ${err.message}`);
-    } finally {
-      setIsCreatingSheet(false);
-    }
-  };
 
   return (
     <div>
@@ -415,6 +396,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <FileSpreadsheet size={18} color="var(--color-primary)" />
             <span>Google Kalkylark</span>
           </h3>
+          {meta.spreadsheetId && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setShowSheetSelector((prev) => !prev)}
+            >
+              <span>{showSheetSelector ? "Dölj val" : "Byt kalkylark"}</span>
+            </button>
+          )}
         </div>
 
         <p
@@ -428,12 +418,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           kalkylark på ditt Google Drive.
         </p>
 
-        {meta.spreadsheetId ? (
+        {meta.spreadsheetId && (
           <div
             className="box-success"
             style={{
               padding: "0.75rem",
-              marginBottom: "0.75rem",
+              marginBottom: showSheetSelector ? "0.9rem" : "0.25rem",
             }}
           >
             <div
@@ -473,32 +463,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </a>
             </div>
           </div>
-        ) : (
-          <div style={{ marginBottom: "1rem" }}>
-            <button
-              className="btn btn-primary"
-              onClick={handleCreateSheet}
-              disabled={isCreatingSheet || !currentUser}
-              style={{ width: "100%", marginBottom: "0.5rem" }}
-            >
-              <FileSpreadsheet size={16} />
-              <span>
-                {isCreatingSheet
-                  ? "Skapar kalkylark..."
-                  : 'Skapa nytt "Bifogat - Biodlingsloggbok"'}
-              </span>
-            </button>
-            {!currentUser && (
-              <p style={{ fontSize: "0.75rem", color: "var(--color-warning)" }}>
-                Du måste logga in med Google ovan först för att kunna skapa eller ansluta ett
-                kalkylark.
-              </p>
-            )}
-          </div>
         )}
 
-        {sheetMessage && sheetMessage.includes("Google Sheets API has not been used") && (
-          <div className="box-warning" style={{ marginTop: "0.75rem", padding: "0.75rem" }}>
+        {syncStatus.lastError?.includes("Google Sheets API has not been used") && (
+          <div className="box-warning" style={{ marginBottom: "0.75rem", padding: "0.75rem" }}>
             <div style={{ fontWeight: 600, marginBottom: "4px" }}>Google Sheets API behöver aktiveras:</div>
             <p style={{ fontSize: "0.8rem", marginBottom: "6px" }}>
               Projektet har ännu inte aktiverat Google Sheets API i Google Cloud Console. Klicka på länken nedan för att aktivera API:et för ditt projekt:
@@ -516,38 +484,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         )}
 
-        <div className="form-group" style={{ marginTop: "0.5rem" }}>
-          <label className="form-label">Eller ange befintligt kalkylarks-ID:</label>
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            <input
-              type="text"
-              className="form-input"
-              placeholder="1A2B3C4D..."
-              value={spreadsheetInput}
-              onChange={(e) => setSpreadsheetInput(e.target.value)}
-              autoComplete="off"
-            />
-            <button
-              className="btn btn-secondary"
-              onClick={handleSaveSheetId}
-              disabled={!spreadsheetInput.trim()}
-            >
-              Spara
-            </button>
-          </div>
-          {sheetMessage && (
-            <div
-              style={{
-                fontSize: "0.8rem",
-                color: "var(--color-success)",
-                marginTop: "0.35rem",
-                fontWeight: 600,
-              }}
-            >
-              {sheetMessage}
-            </div>
-          )}
-        </div>
+        {(!meta.spreadsheetId || showSheetSelector) && (
+          <SpreadsheetSetupPanel
+            currentSpreadsheetId={meta.spreadsheetId}
+            currentUser={currentUser}
+            onSelectSpreadsheet={onSaveSpreadsheetId}
+            onCreateNewSpreadsheet={onCreateNewSpreadsheet}
+            onSignIn={onSignIn}
+            onDone={() => setShowSheetSelector(false)}
+          />
+        )}
       </div>
 
       {/* 3. Sync & Outbox */}

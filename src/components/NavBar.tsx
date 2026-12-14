@@ -427,6 +427,7 @@ export const NavBar: React.FC<NavBarProps> = ({
               )}
               {showNoticeDot && (
                 <span
+                  aria-hidden="true"
                   title="Google-synkronisering behöver åtgärdas"
                   style={{
                     position: "absolute",

@@ -151,6 +151,23 @@ export const sheetsClient = {
   },
 
   /**
+   * Fetch basic metadata (id and title) for an existing spreadsheet
+   */
+  async getSpreadsheetInfo(
+    accessToken: string,
+    spreadsheetId: string,
+  ): Promise<{ id: string; title: string }> {
+    const res = await sheetsFetch(
+      accessToken,
+      `/${spreadsheetId}?fields=spreadsheetId,properties.title`,
+    );
+    return {
+      id: res.spreadsheetId || spreadsheetId,
+      title: res.properties?.title || "Bifogat - Biodlingsloggbok",
+    };
+  },
+
+  /**
    * Verify and ensure all required tabs and headers exist in an existing spreadsheet
    */
   async ensureSchema(accessToken: string, spreadsheetId: string): Promise<void> {

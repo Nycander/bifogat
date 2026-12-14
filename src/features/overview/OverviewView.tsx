@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Hive, HiveEvent, Task, Harvest, Transaction } from "../../domain/types";
 import { SyncEngineStatus } from "../../sync/syncEngine";
 import { formatOreToSEK } from "../../domain/validation";
@@ -6,6 +6,8 @@ import {
   CheckSquare,
   ArrowRight,
   ClipboardList,
+  FileSpreadsheet,
+  X,
 } from "lucide-react";
 
 interface OverviewViewProps {
@@ -15,6 +17,10 @@ interface OverviewViewProps {
   harvests: Harvest[];
   transactions: Transaction[];
   syncStatus: SyncEngineStatus;
+  hasSpreadsheetConnected?: boolean;
+  hasSignedInUser?: boolean;
+  onOpenSheetSetup?: () => void;
+  onSignIn?: () => Promise<void>;
   onToggleTask: (id: string) => Promise<void>;
   onNavigateToTab: (tab: any, subTab?: "hives" | "tasks") => void;
 }
@@ -26,9 +32,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   harvests,
   transactions,
   syncStatus: _syncStatus,
+  hasSpreadsheetConnected = true,
+  hasSignedInUser = false,
+  onOpenSheetSetup,
+  onSignIn,
   onToggleTask,
   onNavigateToTab,
 }) => {
+  const [setupCardDismissed, setSetupCardDismissed] = useState(false);
+
   const activeHives = hives.filter((h) => h.status === "active");
   const openTasks = tasks.filter((t) => t.status === "open").slice(0, 4);
   const recentEvents = events.slice(0, 5);
@@ -65,6 +77,100 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           Digital kupjournal för din bigård.
         </p>
       </div>
+
+      {/* First-time / New-phone Google Sheets Sync Banner */}
+      {!hasSpreadsheetConnected && !setupCardDismissed && (
+        <div
+          className="card"
+          style={{
+            marginBottom: "1rem",
+            background: "var(--color-primary-surface)",
+            border: "1px solid var(--color-primary-border)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", gap: "0.65rem", flex: 1 }}>
+              <div
+                style={{
+                  width: "34px",
+                  height: "34px",
+                  borderRadius: "8px",
+                  background: "var(--color-surface-bg)",
+                  border: "1px solid var(--color-primary-border)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "var(--color-primary-base)",
+                  flexShrink: 0,
+                  marginTop: "2px",
+                }}
+              >
+                <FileSpreadsheet size={18} />
+              </div>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "var(--color-text-primary)" }}>
+                  {hasSignedInUser
+                    ? "Välj Google Kalkylark för synk"
+                    : "Ny enhet eller befintlig loggbok?"}
+                </div>
+                <p
+                  style={{
+                    fontSize: "0.825rem",
+                    color: "var(--color-text-secondary)",
+                    margin: "0.2rem 0 0.65rem 0",
+                    lineHeight: 1.4,
+                  }}
+                >
+                  {hasSignedInUser
+                    ? "Du är inloggad med Google. Välj ditt befintliga Bifogat-kalkylark från Google Drive eller klistra in länken till arket."
+                    : "Logga in med Google så hittar appen automatiskt ditt befintliga Bifogat-kalkylark, eller klistra in en delningslänk."}
+                </p>
+                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                  {!hasSignedInUser && onSignIn && (
+                    <button type="button" className="btn btn-primary btn-sm" onClick={onSignIn}>
+                      <span>Logga in med Google</span>
+                    </button>
+                  )}
+                  {onOpenSheetSetup && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${hasSignedInUser ? "btn-primary" : "btn-secondary"}`}
+                      onClick={onOpenSheetSetup}
+                    >
+                      <FileSpreadsheet size={14} />
+                      <span>Välj kalkylark</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSetupCardDismissed(true)}
+              aria-label="Stäng synktips"
+              title="Dölj tills vidare"
+              style={{
+                background: "none",
+                border: "none",
+                color: "var(--color-text-muted)",
+                cursor: "pointer",
+                padding: "0.2rem",
+                lineHeight: 1,
+                flexShrink: 0,
+              }}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Key Numbers Grid */}
       <div className="stats-grid">

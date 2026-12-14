@@ -25,6 +25,7 @@ import { exportAllData, clearStore } from "./storage/db";
 import { restoreBackup } from "./storage/backup";
 import { syncEngine, SyncEngineStatus } from "./sync/syncEngine";
 import { sheetsClient } from "./sync/sheetsClient";
+import { parseSpreadsheetSelectionInput } from "./sync/spreadsheetLink";
 import {
   signInWithGoogle,
   logoutGoogle,
@@ -61,6 +62,7 @@ import { OutboxPreviewModal } from "./features/settings/OutboxPreviewModal";
 import { CsvImportModal } from "./features/settings/CsvImportModal";
 import { NotesImportModal } from "./features/settings/NotesImportModal";
 import { ScenarioManagerModal } from "./features/settings/ScenarioManagerModal";
+import { SpreadsheetPickerModal } from "./features/settings/SpreadsheetPickerModal";
 import { ParsedNotesResult } from "./import/notesParser";
 import { useSwipeNavigation } from "./hooks/useSwipeNavigation";
 import { SnackbarProvider, useSnackbar } from "./components/ui/SnackbarContext";
@@ -185,6 +187,7 @@ function AppContent() {
   const [showNotesImportModal, setShowNotesImportModal] = useState(false);
   const [showScenarioModal, setShowScenarioModal] = useState(false);
   const [showAnnualSummaryModal, setShowAnnualSummaryModal] = useState(false);
+  const [showSpreadsheetPickerModal, setShowSpreadsheetPickerModal] = useState(false);
 
   // Check if any modal is currently visible to prevent swipe gestures while interacting with dialogs
   const isAnyModalOpen = Boolean(
@@ -204,7 +207,8 @@ function AppContent() {
       showCsvImportModal ||
       showNotesImportModal ||
       showScenarioModal ||
-      showAnnualSummaryModal,
+      showAnnualSummaryModal ||
+      showSpreadsheetPickerModal,
   );
 
   const swipeHandlers = useSwipeNavigation({
@@ -343,8 +347,14 @@ function AppContent() {
       const res = await signInWithGoogle();
       if (res?.user) {
         setCurrentUser(res.user);
-        await syncEngine.triggerSync();
-        await reloadData();
+        const currentMeta = await metaRepository.get();
+        if (currentMeta.spreadsheetId) {
+          await syncEngine.triggerSync();
+          await reloadData();
+        } else {
+          await reloadData();
+          setShowSpreadsheetPickerModal(true);
+        }
       }
     } catch (err: any) {
       if (err?.code === 'auth/unauthorized-domain' || err?.message?.includes('unauthorized-domain')) {
@@ -367,11 +377,40 @@ function AppContent() {
     setCurrentUser(null);
   };
 
-  const handleSaveSpreadsheetId = async (id: string, title?: string) => {
-    await metaRepository.save({ spreadsheetId: id, spreadsheetTitle: title });
+  const handleSaveSpreadsheetId = async (rawInput: string, knownTitle?: string) => {
+    const parsed = parseSpreadsheetSelectionInput(rawInput);
+    if (!parsed.ok) {
+      throw new Error(parsed.error);
+    }
+
+    let resolvedTitle = knownTitle;
+    if (!resolvedTitle) {
+      try {
+        const token = await getAccessToken();
+        if (token) {
+          const info = await sheetsClient.getSpreadsheetInfo(token, parsed.id);
+          resolvedTitle = info.title;
+        }
+      } catch {
+        // Proceed with saving the valid ID; syncEngine will surface any API/access errors clearly.
+      }
+    }
+
+    await metaRepository.save({ spreadsheetId: parsed.id, spreadsheetTitle: resolvedTitle });
     await reloadData();
-    await syncEngine.triggerSync();
+    const syncRes = await syncEngine.triggerSync();
     await reloadData();
+    if (syncRes.success) {
+      showSnackbar({
+        message: `Anslöt och synkroniserade "${resolvedTitle || "kalkylark"}"`,
+        type: "success",
+      });
+    } else {
+      showSnackbar({
+        message: `Kalkylark sparat${currentUser ? "" : " — logga in med Google för att synka"}`,
+        type: "info",
+      });
+    }
   };
 
   const handleCreateNewSpreadsheet = async () => {
@@ -990,6 +1029,10 @@ function AppContent() {
             harvests={harvests}
             transactions={transactions}
             syncStatus={syncStatus}
+            hasSpreadsheetConnected={Boolean(meta.spreadsheetId)}
+            hasSignedInUser={Boolean(currentUser)}
+            onOpenSheetSetup={() => setShowSpreadsheetPickerModal(true)}
+            onSignIn={handleSignIn}
             onToggleTask={handleToggleTask}
             onNavigateToTab={(navTab, subTab) => {
               handleSelectTab(navTab);
@@ -1413,6 +1456,17 @@ function AppContent() {
         <AnnualSummaryModal
           transactions={transactions}
           onClose={() => setShowAnnualSummaryModal(false)}
+        />
+      )}
+
+      {showSpreadsheetPickerModal && (
+        <SpreadsheetPickerModal
+          currentSpreadsheetId={meta.spreadsheetId}
+          currentUser={currentUser}
+          onClose={() => setShowSpreadsheetPickerModal(false)}
+          onSelectSpreadsheet={handleSaveSpreadsheetId}
+          onCreateNewSpreadsheet={handleCreateNewSpreadsheet}
+          onSignIn={handleSignIn}
         />
       )}
     </div>
